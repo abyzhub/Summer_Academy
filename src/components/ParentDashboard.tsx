@@ -13,9 +13,11 @@ import {
   Clock, 
   Award, 
   ListPlus, 
-  Brain
+  Brain,
+  Sparkles
 } from "lucide-react";
 import { LearningEngineCard, DomainAnalyticItem } from "@/components/learning/LearningEngineCard";
+import { ParentAIApproval } from "@/components/parent/ParentAIApproval";
 
 interface StudentStats {
   id: string;
@@ -69,7 +71,7 @@ export function ParentDashboard({
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"analytics" | "learning" | "worksheets" | "settings">("analytics");
+  const [activeTab, setActiveTab] = useState<"analytics" | "learning" | "ai-approval" | "worksheets" | "settings">("analytics");
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || "");
   const [studentAnalyticsMap, setStudentAnalyticsMap] = useState<Record<string, DomainAnalyticItem[]>>({});
 
@@ -335,7 +337,7 @@ export function ParentDashboard({
         <div className="flex rounded-lg bg-secondary/80 p-1 border border-border/60 overflow-x-auto">
           <button
             onClick={() => setActiveTab("analytics")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
               activeTab === "analytics" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -345,7 +347,7 @@ export function ParentDashboard({
 
           <button
             onClick={() => setActiveTab("learning")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
               activeTab === "learning" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -354,8 +356,18 @@ export function ParentDashboard({
           </button>
 
           <button
+            onClick={() => setActiveTab("ai-approval")}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
+              activeTab === "ai-approval" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            AI Worksheets & Approvals
+          </button>
+
+          <button
             onClick={() => setActiveTab("worksheets")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
               activeTab === "worksheets" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -365,7 +377,7 @@ export function ParentDashboard({
 
           <button
             onClick={() => setActiveTab("settings")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
               activeTab === "settings" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -374,6 +386,11 @@ export function ParentDashboard({
           </button>
         </div>
       </div>
+
+      {/* Tab: AI Worksheets & Approval Workflow */}
+      {activeTab === "ai-approval" && (
+        <ParentAIApproval students={students} />
+      )}
 
       {/* Tab: Learning Engine Recommendations */}
       {activeTab === "learning" && (
