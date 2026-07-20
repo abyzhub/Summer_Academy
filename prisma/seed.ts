@@ -70,7 +70,7 @@ async function main() {
   // 5. Create Students
   const son = await prisma.student.create({
     data: {
-      name: "Son",
+      name: "Dr. Dang",
       grade: "2nd Class",
       totalXP: 0,
       theme: {
@@ -85,7 +85,7 @@ async function main() {
 
   const daughter = await prisma.student.create({
     data: {
-      name: "Daughter",
+      name: "Jiggly Poo",
       grade: "5th Class",
       totalXP: 0,
       theme: {

@@ -211,6 +211,43 @@ export function ParentDashboard({
     });
   };
 
+  const handleUpdateDomainDifficulty = async (domain: string, difficulty: string) => {
+    if (!selectedStudentId) return;
+
+    try {
+      const res = await fetch("/api/parent/analytics/difficulty", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId: selectedStudentId, domain, difficulty }),
+      });
+
+      if (res.ok) {
+        setStudentAnalyticsMap((prev) => {
+          const currentList = prev[selectedStudentId] || [];
+          const updatedList = currentList.map((item) => {
+            if (item.domain === domain) {
+              return {
+                ...item,
+                difficulty,
+                recommendation:
+                  difficulty === "Advanced" || difficulty === "Challenge"
+                    ? ("Increase difficulty" as const)
+                    : difficulty === "Beginner"
+                    ? ("Focus & Support" as const)
+                    : ("Keep same" as const),
+                recReason: `Manual Parent Override set to ${difficulty}.`,
+              };
+            }
+            return item;
+          });
+          return { ...prev, [selectedStudentId]: updatedList };
+        });
+      }
+    } catch (err) {
+      console.error("Failed to update difficulty:", err);
+    }
+  };
+
   const handleCreateWorksheetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setWsStatusMsg(null);
@@ -656,6 +693,7 @@ export function ParentDashboard({
                 currentStreak={activeStudent?.currentStreak || 0}
                 highestStreak={activeStudent?.highestStreak || 0}
                 analytics={activeAnalytics}
+                onUpdateDifficulty={handleUpdateDomainDifficulty}
               />
             </div>
           </div>

@@ -58,7 +58,7 @@ export async function updateDomainAnalyticsForAttempt(
       const avgTimeSeconds = Math.round(totalTimeSeconds / attemptsCount);
 
       const prevAvg = existing?.averageAccuracy || 0;
-      const newAverageAccuracy = Math.round((prevAvg * (attemptsCount - 1) + attemptAccuracy) / attemptsCount * 10) / 10;
+      const newAverageAccuracy = Math.round(((prevAvg * (attemptsCount - 1) + attemptAccuracy) / attemptsCount) * 10) / 10;
 
       const currentStreak = attemptAccuracy >= 75 ? (existing?.currentStreak || 0) + 1 : 0;
       const highestStreak = Math.max(currentStreak, existing?.highestStreak || 0);
@@ -118,5 +118,39 @@ export async function updateDomainAnalyticsForAttempt(
         },
       });
     }
+  });
+}
+
+export async function updateDomainDifficultyManual(
+  studentId: string,
+  domain: string,
+  difficulty: string
+) {
+  let recommendation = "Keep same";
+  if (difficulty === "Advanced" || difficulty === "Challenge") {
+    recommendation = "Increase difficulty";
+  } else if (difficulty === "Beginner") {
+    recommendation = "Focus & Support";
+  }
+
+  return prisma.domainAnalytics.upsert({
+    where: {
+      studentId_domain: {
+        studentId,
+        domain,
+      },
+    },
+    update: {
+      difficulty,
+      recommendation,
+      recReason: `Manual Parent Override set to ${difficulty}.`,
+    },
+    create: {
+      studentId,
+      domain,
+      difficulty,
+      recommendation,
+      recReason: `Manual Parent Override set to ${difficulty}.`,
+    },
   });
 }

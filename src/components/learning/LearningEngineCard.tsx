@@ -10,7 +10,8 @@ import {
   ArrowUpRight, 
   CheckCircle2, 
   AlertCircle, 
-  Layers
+  Layers,
+  Settings
 } from "lucide-react";
 
 export interface DomainAnalyticItem {
@@ -34,6 +35,7 @@ interface Props {
   currentStreak: number;
   highestStreak: number;
   analytics: DomainAnalyticItem[];
+  onUpdateDifficulty?: (domain: string, difficulty: string) => void;
 }
 
 export function LearningEngineCard({
@@ -41,6 +43,7 @@ export function LearningEngineCard({
   currentStreak,
   highestStreak,
   analytics,
+  onUpdateDifficulty,
 }: Props) {
   // Compute overall stats across all domains
   const totalAttempts = analytics.reduce((acc, a) => acc + a.attemptsCount, 0);
@@ -106,7 +109,7 @@ export function LearningEngineCard({
             <div>
               <div className="flex items-center gap-2">
                 <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-primary/10 text-primary border border-primary/20">
-                  Deterministic Engine
+                  Adaptive Learning Engine
                 </span>
                 <span className="text-xs text-muted-foreground font-bold">11 Domains Tracked</span>
               </div>
@@ -142,14 +145,14 @@ export function LearningEngineCard({
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
             <TrendingUp className="h-4 w-4 text-primary" />
-            Adaptive Recommendations Summary
+            Adaptive Recommendations & Manual Overrides
           </h3>
           <span className="text-[11px] font-bold text-muted-foreground">
             {totalAttempts} Completed Quests
           </span>
         </div>
         <p className="text-xs text-muted-foreground font-medium">
-          Evaluated deterministically from accuracy, average score, attempt count, and completion speed.
+          Evaluated deterministically from accuracy, average score, attempt count, and completion speed. Parents can manually override difficulty levels anytime below.
         </p>
       </div>
 
@@ -173,11 +176,40 @@ export function LearningEngineCard({
                   <h4 className="font-title font-extrabold text-base leading-snug">{item.domain}</h4>
                   <span className="text-[11px] font-bold text-muted-foreground flex items-center gap-1 mt-0.5">
                     <Layers className="h-3 w-3" />
-                    Difficulty: <strong className="text-foreground">{item.difficulty}</strong>
+                    Current: <strong className="text-foreground">{item.difficulty}</strong>
                   </span>
                 </div>
                 {getRecommendationBadge(item.recommendation)}
               </div>
+
+              {/* Interactive Parent Manual Difficulty Selector */}
+              {onUpdateDifficulty && (
+                <div className="space-y-1.5 pt-1">
+                  <span className="text-[10px] font-extrabold uppercase text-muted-foreground flex items-center gap-1">
+                    <Settings className="h-3 w-3 text-primary" />
+                    Parent Difficulty Override:
+                  </span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {["Beginner", "Intermediate", "Advanced", "Challenge"].map((lvl) => {
+                      const isSelected = item.difficulty === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => onUpdateDifficulty(item.domain, lvl)}
+                          className={`py-1 rounded text-[10px] font-black transition-all ${
+                            isSelected
+                              ? "bg-primary text-primary-foreground shadow-xs scale-105"
+                              : "bg-secondary/60 hover:bg-secondary text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Accuracy progress bar */}
               <div className="space-y-1.5">
