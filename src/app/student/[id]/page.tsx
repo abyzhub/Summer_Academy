@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStudentById } from "@/repositories/student.repository";
 import { getWorksheetsByGrade } from "@/repositories/worksheet.repository";
+import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
+import { LearningEngineCard } from "@/components/learning/LearningEngineCard";
 import { 
   Award, 
   BookOpen, 
@@ -11,7 +13,8 @@ import {
   HelpCircle, 
   Sparkles, 
   TrendingUp, 
-  Zap 
+  Zap,
+  Flame
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +25,10 @@ interface PageProps {
 
 export default async function StudentDashboardPage({ params }: PageProps) {
   const { id } = await params;
-  const student = await getStudentById(id);
+  const [student, domainAnalytics] = await Promise.all([
+    getStudentById(id),
+    getStudentDomainAnalytics(id),
+  ]);
 
   if (!student) {
     notFound();
@@ -39,8 +45,8 @@ export default async function StudentDashboardPage({ params }: PageProps) {
   const progressPercent = Math.min(100, Math.floor((xpInLevel / XP_PER_LEVEL) * 100));
   const xpNeeded = XP_PER_LEVEL - xpInLevel;
 
-  // Group achievements or list them
   const unlockedBadges = student.badges;
+
   return (
     <div className="space-y-8 pb-12 animate-fade-in">
       {/* 1. Header Banner */}
@@ -54,10 +60,18 @@ export default async function StudentDashboardPage({ params }: PageProps) {
               {student.name[0]}
             </div>
             <div className="space-y-1">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
-                <Sparkles className="h-3 w-3" />
-                {student.grade}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
+                  <Sparkles className="h-3 w-3" />
+                  {student.grade}
+                </span>
+                {student.currentStreak > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
+                    <Flame className="h-3 w-3 fill-orange-500" />
+                    {student.currentStreak} Day Streak!
+                  </span>
+                )}
+              </div>
               <h1 className="text-3xl font-title font-extrabold tracking-tight">
                 Hi, {student.name}!
               </h1>
@@ -86,7 +100,17 @@ export default async function StudentDashboardPage({ params }: PageProps) {
         </div>
       </div>
 
-      {/* 2. Main content split layout */}
+      {/* 2. Learning Engine Analytics & Recommendations */}
+      <section>
+        <LearningEngineCard
+          studentName={student.name}
+          currentStreak={student.currentStreak}
+          highestStreak={student.highestStreak}
+          analytics={domainAnalytics as unknown as import("@/components/learning/LearningEngineCard").DomainAnalyticItem[]}
+        />
+      </section>
+
+      {/* 3. Main content split layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* Left Column: Worksheets & History */}
@@ -106,7 +130,6 @@ export default async function StudentDashboardPage({ params }: PageProps) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {worksheets.map((ws) => {
-                // Check if child has completed it
                 const timesCompleted = student.attempts.filter(a => a.worksheetId === ws.id).length;
                 
                 return (

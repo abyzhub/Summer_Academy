@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getWorksheetDefinitionById, evaluateWorksheetAttempt } from "@/lib/worksheet-loader";
+import { classifyQuestionDomains } from "@/lib/learning-engine";
+import { updateDomainAnalyticsForAttempt } from "@/repositories/analytics.repository";
 
 export async function getWorksheets() {
   return prisma.worksheet.findMany({
@@ -51,7 +53,8 @@ export async function getWorksheetById(id: string) {
 export async function submitWorksheetAttempt(
   studentId: string,
   worksheetId: string,
-  submittedAnswers: { questionId: string; value: unknown }[]
+  submittedAnswers: { questionId: string; value: unknown }[],
+  elapsedTime: number = 0
 ) {
   const answersMap: Record<string, unknown> = {};
   submittedAnswers.forEach((sa) => {
@@ -64,6 +67,34 @@ export async function submitWorksheetAttempt(
     // Grade JSON multi-section worksheet definition
     const evalResult = evaluateWorksheetAttempt(jsonWs, answersMap);
 
+    // Build domain stats for Learning Engine
+    const domainStats: Record<string, { totalQuestions: number; correctCount: number; pointsEarned: number; timeSeconds: number }> = {};
+    const questionCount = evalResult.totalQuestions || 1;
+    const estTimePerQuestion = Math.max(5, Math.round(elapsedTime / questionCount));
+
+    jsonWs.sections.forEach((sec) => {
+      sec.questions.forEach((q) => {
+        const qRes = evalResult.questionResults[q.id];
+        const isCorrect = qRes?.isCorrect || false;
+        const points = qRes?.pointsEarned || 0;
+
+        const questionDomains = classifyQuestionDomains(sec.title, sec.subject, q.text, q.type);
+
+        questionDomains.forEach((dom) => {
+          if (!domainStats[dom]) {
+            domainStats[dom] = { totalQuestions: 0, correctCount: 0, pointsEarned: 0, timeSeconds: 0 };
+          }
+          domainStats[dom].totalQuestions += 1;
+          if (isCorrect) domainStats[dom].correctCount += 1;
+          domainStats[dom].pointsEarned += points;
+          domainStats[dom].timeSeconds += estTimePerQuestion;
+        });
+      });
+    });
+
+    // Process Learning Engine domain updates
+    await updateDomainAnalyticsForAttempt(studentId, domainStats);
+
     return prisma.$transaction(async (tx) => {
       const attempt = await tx.worksheetAttempt.create({
         data: {
@@ -71,6 +102,7 @@ export async function submitWorksheetAttempt(
           worksheetId,
           score: evalResult.totalScore,
           totalQuestions: evalResult.totalQuestions,
+          elapsedTime,
         },
       });
 
@@ -164,7 +196,7 @@ export async function submitWorksheetAttempt(
     });
   }
 
-  // Fallback DB grading for standard worksheets
+  // Fallback DB grading
   return prisma.$transaction(async (tx) => {
     const worksheet = await tx.worksheet.findUnique({
       where: { id: worksheetId },
@@ -175,7 +207,7 @@ export async function submitWorksheetAttempt(
 
     let score = 0;
     let totalPoints = 0;
-    const gradingResults = worksheet.questions.map((q) => {
+    worksheet.questions.forEach((q) => {
       const submitted = submittedAnswers.find((sa) => sa.questionId === q.id);
       const val = (submitted?.value || "").toString().trim();
       const isCorrect = val.toLowerCase() === q.correctAnswer.toLowerCase();
@@ -184,12 +216,6 @@ export async function submitWorksheetAttempt(
         score += 1;
         totalPoints += q.points;
       }
-
-      return {
-        questionId: q.id,
-        value: val,
-        isCorrect,
-      };
     });
 
     const attempt = await tx.worksheetAttempt.create({
@@ -198,14 +224,7 @@ export async function submitWorksheetAttempt(
         worksheetId,
         score,
         totalQuestions: worksheet.questions.length,
-        answers: {
-          create: gradingResults.map((gr) => ({
-            questionId: gr.questionId,
-            studentId,
-            value: gr.value,
-            isCorrect: gr.isCorrect,
-          })),
-        },
+        elapsedTime,
       },
     });
 

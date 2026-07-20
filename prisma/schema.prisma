@@ -12,17 +12,20 @@ model Student {
   name           String
   grade          String             // e.g., "2nd Class", "5th Class"
   totalXP        Int                @default(0)
+  currentStreak  Int                @default(0)
+  highestStreak  Int                @default(0)
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
   // Relations
-  badges         Badge[]            // Many-to-many implicit relationship with Badge
-  xpEvents       XPEvent[]
-  attempts       WorksheetAttempt[]
-  skillProgress  SkillProgress[]
-  lessonPlans    LessonPlan[]
-  theme          Theme?
-  answers        Answer[]
+  badges          Badge[]            // Many-to-many implicit relationship with Badge
+  xpEvents        XPEvent[]
+  attempts        WorksheetAttempt[]
+  skillProgress   SkillProgress[]
+  domainAnalytics DomainAnalytics[]
+  lessonPlans     LessonPlan[]
+  theme           Theme?
+  answers         Answer[]
 }
 
 model Worksheet {
@@ -112,6 +115,27 @@ model SkillProgress {
   @@unique([studentId, skillId])
 }
 
+model DomainAnalytics {
+  id               String   @id @default(cuid())
+  studentId        String
+  student          Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  domain           String   // "Grammar", "Spelling", "Vocabulary", "Reading", "Inference", "Maths", "Long Division", "Fractions", "Decimals", "Geography", "Writing"
+  accuracy         Float    @default(0.0) // 0.0 to 100.0%
+  averageAccuracy  Float    @default(0.0) // Running average
+  totalTimeSeconds Int      @default(0)   // Total time in seconds
+  avgTimeSeconds   Int      @default(0)   // Avg time per attempt
+  attemptsCount    Int      @default(0)
+  totalXP          Int      @default(0)
+  currentStreak    Int      @default(0)
+  highestStreak    Int      @default(0)
+  difficulty       String   @default("Intermediate") // Beginner, Intermediate, Advanced, Challenge
+  recommendation   String   @default("Keep same")    // Increase difficulty, Keep same, Focus & Support, Challenge
+  recReason        String?
+  updatedAt        DateTime @updatedAt
+
+  @@unique([studentId, domain])
+}
+
 model Theme {
   id             String   @id @default(cuid())
   studentId      String   @unique
@@ -142,6 +166,7 @@ model WorksheetAttempt {
   student        Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
   score          Int
   totalQuestions Int
+  elapsedTime    Int       @default(0) // Duration in seconds
   completedAt    DateTime  @default(now())
 
   // Relations

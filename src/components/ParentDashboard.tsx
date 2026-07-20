@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { 
   BarChart3, 
   BookOpen, 
@@ -13,8 +13,9 @@ import {
   Clock, 
   Award, 
   ListPlus, 
-  HelpCircle
+  Brain
 } from "lucide-react";
+import { LearningEngineCard, DomainAnalyticItem } from "@/components/learning/LearningEngineCard";
 
 interface StudentStats {
   id: string;
@@ -68,7 +69,10 @@ export function ParentDashboard({
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"analytics" | "worksheets" | "settings">("analytics");
+  const [activeTab, setActiveTab] = useState<"analytics" | "learning" | "worksheets" | "settings">("analytics");
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || "");
+  const [studentAnalyticsMap, setStudentAnalyticsMap] = useState<Record<string, DomainAnalyticItem[]>>({});
+
   const [settings, setSettings] = useState<SettingsConfig>(initialSettings);
   const [worksheets, setWorksheets] = useState<WorksheetItem[]>(initialWorksheets);
 
@@ -83,6 +87,23 @@ export function ParentDashboard({
 
   const [wsStatusMsg, setWsStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [settingsMsg, setSettingsMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Fetch domain analytics for selected student
+  useEffect(() => {
+    if (activeTab === "learning" && selectedStudentId && !studentAnalyticsMap[selectedStudentId]) {
+      fetch(`/api/students/${selectedStudentId}/analytics`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (Array.isArray(data)) {
+            setStudentAnalyticsMap((prev) => ({
+              ...prev,
+              [selectedStudentId]: data,
+            }));
+          }
+        })
+        .catch(console.error);
+    }
+  }, [activeTab, selectedStudentId, studentAnalyticsMap]);
 
   // PIN Verification
   const handlePinSubmit = async (e: React.FormEvent) => {
@@ -119,87 +140,42 @@ export function ParentDashboard({
     setPinInput("");
   };
 
-  // Delete Worksheet
-  const handleDeleteWorksheet = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this worksheet? All student attempts will also be deleted.")) {
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/parent/worksheets/${id}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        setWorksheets((prev) => prev.filter((w) => w.id !== id));
-      } else {
-        alert("Failed to delete worksheet");
-      }
-    } catch (err) {
-      console.error("Delete worksheet error:", err);
-      alert("Error deleting worksheet");
-    }
-  };
-
-  // Add Question to Form
-  const addQuestionField = () => {
+  const handleAddQuestionRow = () => {
     setNewQuestions((prev) => [
       ...prev,
       { text: "", type: "MULTIPLE_CHOICE", options: ["", "", "", ""], correctAnswer: "", points: 10 },
     ]);
   };
 
-  // Remove Question from Form
-  const removeQuestionField = (index: number) => {
-    if (newQuestions.length === 1) return;
-    setNewQuestions((prev) => prev.filter((_, i) => i !== index));
+  const handleRemoveQuestionRow = (idx: number) => {
+    setNewQuestions((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const updateQuestionData = (index: number, key: string, value: string | number | string[]) => {
-    setNewQuestions((prev) =>
-      prev.map((q, i) => (i === index ? { ...q, [key]: value } : q))
-    );
+  const handleQuestionChange = (idx: number, field: string, value: unknown) => {
+    setNewQuestions((prev) => {
+      const copy = [...prev];
+      copy[idx] = { ...copy[idx], [field]: value };
+      return copy;
+    });
   };
 
-  const updateOptionData = (qIndex: number, optIndex: number, value: string) => {
-    setNewQuestions((prev) =>
-      prev.map((q, i) => {
-        if (i === qIndex) {
-          const opts = [...q.options];
-          opts[optIndex] = value;
-          return { ...q, options: opts };
-        }
-        return q;
-      })
-    );
+  const handleOptionChange = (qIdx: number, optIdx: number, val: string) => {
+    setNewQuestions((prev) => {
+      const copy = [...prev];
+      const opts = [...copy[qIdx].options];
+      opts[optIdx] = val;
+      copy[qIdx].options = opts;
+      return copy;
+    });
   };
 
-  // Create Worksheet Form Submission
-  const handleCreateWorksheet = async (e: React.FormEvent) => {
+  const handleCreateWorksheetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setWsStatusMsg(null);
 
-    // Validation
     if (!wsTitle.trim()) {
-      setWsStatusMsg({ type: "error", text: "Worksheet Title is required" });
+      setWsStatusMsg({ type: "error", text: "Worksheet title is required" });
       return;
-    }
-
-    for (let i = 0; i < newQuestions.length; i++) {
-      const q = newQuestions[i];
-      if (!q.text.trim()) {
-        setWsStatusMsg({ type: "error", text: `Question ${i + 1} text is empty` });
-        return;
-      }
-      if (!q.correctAnswer.trim()) {
-        setWsStatusMsg({ type: "error", text: `Question ${i + 1} is missing a correct answer` });
-        return;
-      }
-      if (q.type === "MULTIPLE_CHOICE") {
-        if (q.options.some((o) => !o.trim())) {
-          setWsStatusMsg({ type: "error", text: `Question ${i + 1} must have all 4 options filled out` });
-          return;
-        }
-      }
     }
 
     try {
@@ -215,36 +191,35 @@ export function ParentDashboard({
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        setWorksheets((prev) => [
-          {
-            id: data.id,
-            title: data.title,
-            description: data.description || "",
-            gradeLevel: data.gradeLevel,
-            subject: data.subject,
-            questionsCount: data.questions.length,
-            attemptsCount: 0,
-          },
-          ...prev,
-        ]);
-        setWsStatusMsg({ type: "success", text: "Worksheet created successfully!" });
-        // Reset form
-        setWsTitle("");
-        setWsDesc("");
-        setNewQuestions([{ text: "", type: "MULTIPLE_CHOICE", options: ["", "", "", ""], correctAnswer: "", points: 10 }]);
-      } else {
-        const err = await res.json();
-        setWsStatusMsg({ type: "error", text: err.error || "Failed to create worksheet" });
-      }
+      if (!res.ok) throw new Error("Failed to create worksheet");
+
+      const created = await res.json();
+      setWorksheets((prev) => [created, ...prev]);
+      setWsStatusMsg({ type: "success", text: `Worksheet "${created.title}" created successfully!` });
+
+      // Reset form
+      setWsTitle("");
+      setWsDesc("");
+      setNewQuestions([{ text: "", type: "MULTIPLE_CHOICE", options: ["", "", "", ""], correctAnswer: "", points: 10 }]);
     } catch (err) {
       console.error("Create worksheet error:", err);
-      setWsStatusMsg({ type: "error", text: "Connection error" });
+      setWsStatusMsg({ type: "error", text: "Error creating worksheet" });
     }
   };
 
-  // Settings Save
+  const handleDeleteWorksheet = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this worksheet?")) return;
+
+    try {
+      const res = await fetch(`/api/parent/worksheets/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        setWorksheets((prev) => prev.filter((w) => w.id !== id));
+      }
+    } catch (err) {
+      console.error("Delete worksheet error:", err);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSettingsMsg(null);
@@ -286,7 +261,6 @@ export function ParentDashboard({
           </div>
 
           <form onSubmit={handlePinSubmit} className="space-y-6">
-            {/* Dots representation of pin */}
             <div className="flex justify-center gap-4 py-2">
               {[0, 1, 2, 3].map((idx) => (
                 <div
@@ -305,7 +279,6 @@ export function ParentDashboard({
               </div>
             )}
 
-            {/* Keypad */}
             <div className="grid grid-cols-3 gap-3 max-w-[240px] mx-auto">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
                 <button
@@ -320,7 +293,7 @@ export function ParentDashboard({
               <button
                 type="button"
                 onClick={handleKeypadClear}
-                className="h-12 w-12 rounded-xl bg-secondary/50 hover:bg-secondary/80 border border-border text-xs font-bold active:scale-95 transition-all text-muted-foreground"
+                className="h-12 w-12 rounded-xl bg-secondary/40 text-muted-foreground hover:text-foreground text-xs font-bold active:scale-95 transition-all"
               >
                 Clear
               </button>
@@ -345,6 +318,8 @@ export function ParentDashboard({
     );
   }
 
+  const activeStudent = students.find((s) => s.id === selectedStudentId) || students[0];
+
   return (
     <div className="space-y-8 pb-12 animate-fade-in">
       {/* Page Header */}
@@ -357,7 +332,7 @@ export function ParentDashboard({
         </div>
 
         {/* Tab switchers */}
-        <div className="flex rounded-lg bg-secondary/80 p-1 border border-border/60">
+        <div className="flex rounded-lg bg-secondary/80 p-1 border border-border/60 overflow-x-auto">
           <button
             onClick={() => setActiveTab("analytics")}
             className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
@@ -367,6 +342,17 @@ export function ParentDashboard({
             <BarChart3 className="h-3.5 w-3.5" />
             Analytics
           </button>
+
+          <button
+            onClick={() => setActiveTab("learning")}
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+              activeTab === "learning" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Brain className="h-3.5 w-3.5 text-primary" />
+            Learning Engine
+          </button>
+
           <button
             onClick={() => setActiveTab("worksheets")}
             className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
@@ -376,6 +362,7 @@ export function ParentDashboard({
             <BookOpen className="h-3.5 w-3.5" />
             Worksheets
           </button>
+
           <button
             onClick={() => setActiveTab("settings")}
             className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
@@ -387,6 +374,40 @@ export function ParentDashboard({
           </button>
         </div>
       </div>
+
+      {/* Tab: Learning Engine Recommendations */}
+      {activeTab === "learning" && (
+        <div className="space-y-6">
+          {/* Student Selector Switcher */}
+          <div className="flex items-center gap-3 p-3 rounded-xl border border-border bg-card shadow-sm">
+            <span className="text-xs font-bold text-muted-foreground">Select Student:</span>
+            <div className="flex gap-2">
+              {students.map((student) => (
+                <button
+                  key={student.id}
+                  onClick={() => setSelectedStudentId(student.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
+                    selectedStudentId === student.id
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-secondary text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {student.name} ({student.grade})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeStudent && (
+            <LearningEngineCard
+              studentName={activeStudent.name}
+              currentStreak={0}
+              highestStreak={0}
+              analytics={studentAnalyticsMap[activeStudent.id] || []}
+            />
+          )}
+        </div>
+      )}
 
       {/* Tab: Analytics */}
       {activeTab === "analytics" && (
@@ -462,21 +483,11 @@ export function ParentDashboard({
                           minute: "2-digit"
                         });
                         return (
-                          <tr key={attempt.id} className="hover:bg-muted/10">
+                          <tr key={attempt.id} className="hover:bg-muted/20 transition-all">
                             <td className="p-4 font-extrabold text-foreground">{attempt.studentName}</td>
                             <td className="p-4 text-muted-foreground">{attempt.worksheetTitle}</td>
-                            <td className="p-4 text-foreground">{attempt.score} / {attempt.totalQuestions}</td>
-                            <td className="p-4">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-black border ${
-                                accuracy === 100 
-                                  ? "bg-amber-500/10 text-amber-600 border-amber-500/20"
-                                  : accuracy >= 70
-                                    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                                    : "bg-destructive/10 text-destructive border-destructive/20"
-                              }`}>
-                                {accuracy}%
-                              </span>
-                            </td>
+                            <td className="p-4">{attempt.score} / {attempt.totalQuestions}</td>
+                            <td className="p-4 text-emerald-500 font-extrabold">{accuracy}%</td>
                             <td className="p-4 text-muted-foreground font-normal">{date}</td>
                           </tr>
                         );
@@ -490,212 +501,196 @@ export function ParentDashboard({
         </div>
       )}
 
-      {/* Tab: Manage Worksheets */}
+      {/* Tab: Worksheets */}
       {activeTab === "worksheets" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left: Create worksheet Form */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-sm space-y-6">
-              <h2 className="text-lg font-title font-extrabold tracking-tight flex items-center gap-2 border-b border-border/80 pb-3">
+          {/* Worksheet creation form */}
+          <div className="lg:col-span-1 space-y-4">
+            <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
+              <h2 className="text-lg font-title font-extrabold tracking-tight flex items-center gap-2 border-b border-border/70 pb-3">
                 <ListPlus className="h-5 w-5 text-primary" />
                 Create New Worksheet
               </h2>
 
               {wsStatusMsg && (
-                <div className={`p-4 rounded-xl text-xs font-bold border flex items-center gap-2 ${
-                  wsStatusMsg.type === "success" 
-                    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                    : "bg-destructive/10 text-destructive border-destructive/20"
+                <div className={`p-3 rounded-lg text-xs font-bold text-center ${
+                  wsStatusMsg.type === "success" ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20" : "bg-destructive/10 text-destructive border border-destructive/20"
                 }`}>
-                  <AlertCircle className="h-4.5 w-4.5 shrink-0" />
-                  <span>{wsStatusMsg.text}</span>
+                  {wsStatusMsg.text}
                 </div>
               )}
 
-              <form onSubmit={handleCreateWorksheet} className="space-y-6 text-xs font-bold">
-                {/* Basic info */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground">Worksheet Title</label>
-                    <input
-                      type="text"
-                      value={wsTitle}
-                      onChange={(e) => setWsTitle(e.target.value)}
-                      placeholder="e.g. Addition Quest 3"
-                      className="w-full p-3 rounded-lg border border-border bg-background outline-none focus:border-primary"
-                    />
+              <form onSubmit={handleCreateWorksheetSubmit} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-muted-foreground block">Title</label>
+                  <input
+                    type="text"
+                    required
+                    value={wsTitle}
+                    onChange={(e) => setWsTitle(e.target.value)}
+                    placeholder="e.g. Multiplication Challenge"
+                    className="w-full p-2.5 rounded-lg border border-border bg-background text-xs font-bold outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-muted-foreground block">Grade Level</label>
+                    <select
+                      value={wsGrade}
+                      onChange={(e) => setWsGrade(e.target.value)}
+                      className="w-full p-2.5 rounded-lg border border-border bg-background text-xs font-bold outline-none focus:border-primary"
+                    >
+                      <option value="2nd Class">2nd Class</option>
+                      <option value="5th Class">5th Class</option>
+                    </select>
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground">Subject</label>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-muted-foreground block">Subject</label>
                     <select
                       value={wsSubject}
                       onChange={(e) => setWsSubject(e.target.value)}
-                      className="w-full p-3 rounded-lg border border-border bg-background outline-none focus:border-primary"
+                      className="w-full p-2.5 rounded-lg border border-border bg-background text-xs font-bold outline-none focus:border-primary"
                     >
                       <option value="Math">Math</option>
                       <option value="English">English</option>
                       <option value="Science">Science</option>
+                      <option value="Geography">Geography</option>
                     </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground">Grade Target</label>
-                    <select
-                      value={wsGrade}
-                      onChange={(e) => setWsGrade(e.target.value)}
-                      className="w-full p-3 rounded-lg border border-border bg-background outline-none focus:border-primary"
-                    >
-                      <option value="2nd Class">2nd Class (Son)</option>
-                      <option value="5th Class">5th Class (Daughter)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground">Short Description</label>
-                    <input
-                      type="text"
-                      value={wsDesc}
-                      onChange={(e) => setWsDesc(e.target.value)}
-                      placeholder="e.g. Practice adding double digits"
-                      className="w-full p-3 rounded-lg border border-border bg-background outline-none focus:border-primary"
-                    />
                   </div>
                 </div>
 
-                {/* Questions editor */}
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between border-t border-border/60 pt-4">
-                    <span className="font-title font-extrabold text-sm text-foreground flex items-center gap-1.5">
-                      <HelpCircle className="h-4 w-4 text-primary" />
-                      Questions ({newQuestions.length})
-                    </span>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-muted-foreground block">Description</label>
+                  <textarea
+                    rows={2}
+                    value={wsDesc}
+                    onChange={(e) => setWsDesc(e.target.value)}
+                    placeholder="Short description..."
+                    className="w-full p-2.5 rounded-lg border border-border bg-background text-xs font-medium outline-none focus:border-primary resize-none"
+                  />
+                </div>
+
+                {/* Question items builder */}
+                <div className="space-y-3 pt-2 border-t border-border">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-foreground">Questions ({newQuestions.length})</span>
                     <button
                       type="button"
-                      onClick={addQuestionField}
-                      className="flex items-center gap-1 py-1.5 px-3 rounded-lg bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-all font-extrabold"
+                      onClick={handleAddQuestionRow}
+                      className="flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Add Question
                     </button>
                   </div>
 
-                  <div className="space-y-6">
-                    {newQuestions.map((q, qIdx) => (
-                      <div key={qIdx} className="p-4 rounded-xl border border-border bg-secondary/20 relative space-y-4">
-                        {/* Remove question button */}
+                  {newQuestions.map((q, idx) => (
+                    <div key={idx} className="p-3 rounded-lg border border-border/80 bg-secondary/20 space-y-3 relative text-xs">
+                      <div className="flex items-center justify-between font-bold text-[11px] text-muted-foreground">
+                        <span>Question #{idx + 1}</span>
                         {newQuestions.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => removeQuestionField(qIdx)}
-                            className="absolute top-3 right-3 text-muted-foreground hover:text-destructive"
-                            title="Remove Question"
+                            onClick={() => handleRemoveQuestionRow(idx)}
+                            className="text-destructive hover:underline text-[10px]"
                           >
-                            <Trash2 className="h-4 w-4" />
+                            Remove
                           </button>
                         )}
-
-                        <div className="space-y-1">
-                          <span className="text-[10px] text-muted-foreground uppercase font-black">Question {qIdx + 1}</span>
-                          <input
-                            type="text"
-                            value={q.text}
-                            onChange={(e) => updateQuestionData(qIdx, "text", e.target.value)}
-                            placeholder="e.g. What is 5 + 6?"
-                            className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary text-xs"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div className="space-y-1.5">
-                            <label className="text-[10px] text-muted-foreground">Type</label>
-                            <select
-                              value={q.type}
-                              onChange={(e) => updateQuestionData(qIdx, "type", e.target.value)}
-                              className="w-full p-2 rounded-lg border border-border bg-background outline-none text-xs"
-                            >
-                              <option value="MULTIPLE_CHOICE">Multiple Choice</option>
-                              <option value="INPUT">Free Text Input</option>
-                            </select>
-                          </div>
-                          <div className="space-y-1.5 sm:col-span-2">
-                            <label className="text-[10px] text-muted-foreground">Correct Answer</label>
-                            <input
-                              type="text"
-                              value={q.correctAnswer}
-                              onChange={(e) => updateQuestionData(qIdx, "correctAnswer", e.target.value)}
-                              placeholder="Must match options or spelling exactly"
-                              className="w-full p-2 rounded-lg border border-border bg-background outline-none focus:border-primary text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        {/* If Multiple Choice, show options */}
-                        {q.type === "MULTIPLE_CHOICE" && (
-                          <div className="grid grid-cols-2 gap-3 pt-2">
-                            {q.options.map((opt, optIdx) => (
-                              <div key={optIdx} className="space-y-1">
-                                <label className="text-[9px] text-muted-foreground">Option {optIdx + 1}</label>
-                                <input
-                                  type="text"
-                                  value={opt}
-                                  onChange={(e) => updateOptionData(qIdx, optIdx, e.target.value)}
-                                  placeholder={`Choice ${optIdx + 1}`}
-                                  className="w-full p-2 rounded-lg border border-border bg-background outline-none focus:border-primary text-xs"
-                                />
-                              </div>
-                            ))}
-                          </div>
-                        )}
                       </div>
-                    ))}
-                  </div>
+
+                      <input
+                        type="text"
+                        required
+                        value={q.text}
+                        onChange={(e) => handleQuestionChange(idx, "text", e.target.value)}
+                        placeholder="Question prompt..."
+                        className="w-full p-2 rounded border border-border bg-background outline-none font-bold"
+                      />
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={q.type}
+                          onChange={(e) => handleQuestionChange(idx, "type", e.target.value)}
+                          className="p-1.5 rounded border border-border bg-background outline-none font-bold text-[11px]"
+                        >
+                          <option value="MULTIPLE_CHOICE">Multiple Choice</option>
+                          <option value="INPUT">Fill in Answer</option>
+                        </select>
+                        <input
+                          type="text"
+                          required
+                          value={q.correctAnswer}
+                          onChange={(e) => handleQuestionChange(idx, "correctAnswer", e.target.value)}
+                          placeholder="Correct Answer"
+                          className="p-1.5 rounded border border-border bg-background outline-none font-bold text-[11px]"
+                        />
+                      </div>
+
+                      {q.type === "MULTIPLE_CHOICE" && (
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          {q.options.map((opt, optIdx) => (
+                            <input
+                              key={optIdx}
+                              type="text"
+                              required
+                              value={opt}
+                              onChange={(e) => handleOptionChange(idx, optIdx, e.target.value)}
+                              placeholder={`Option ${optIdx + 1}`}
+                              className="p-1.5 rounded border border-border/70 bg-background text-[11px] outline-none"
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground font-black shadow-md transition-all flex items-center justify-center gap-1.5"
+                  className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground py-2.5 text-xs font-extrabold shadow-sm transition-all"
                 >
-                  <Check className="h-4.5 w-4.5" />
-                  Save Worksheet
+                  <Plus className="h-4 w-4" />
+                  Save & Publish Worksheet
                 </button>
               </form>
             </div>
           </div>
 
-          {/* Right: Worksheets list */}
-          <div className="space-y-6">
-            <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
-              <h2 className="text-lg font-title font-extrabold tracking-tight flex items-center gap-2 border-b border-border/80 pb-3">
-                <BookOpen className="h-5 w-5 text-muted-foreground" />
-                Seeded Worksheets
-              </h2>
+          {/* Published Worksheets List */}
+          <div className="lg:col-span-2 space-y-4">
+            <h2 className="text-lg font-title font-extrabold tracking-tight flex items-center justify-between">
+              <span>All Active Worksheets ({worksheets.length})</span>
+            </h2>
 
-              <div className="space-y-3">
-                {worksheets.map((ws) => (
-                  <div key={ws.id} className="p-3.5 rounded-lg border border-border bg-secondary/20 flex justify-between items-start gap-4">
-                    <div className="text-left space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[9px] font-black text-primary bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20">
-                          {ws.subject}
-                        </span>
-                        <span className="text-[9px] font-black text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">
-                          {ws.gradeLevel}
-                        </span>
-                      </div>
-                      <h4 className="text-xs font-extrabold text-foreground leading-snug">{ws.title}</h4>
-                      <p className="text-[10px] text-muted-foreground font-normal leading-snug">
-                        {ws.questionsCount} questions • {ws.attemptsCount} attempts completed
-                      </p>
-                    </div>
-
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {worksheets.map((ws) => (
+                <div key={ws.id} className="p-4 rounded-xl border border-border bg-card shadow-sm space-y-3 relative group">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
+                      {ws.gradeLevel} • {ws.subject}
+                    </span>
                     <button
                       onClick={() => handleDeleteWorksheet(ws.id)}
-                      className="text-muted-foreground hover:text-destructive shrink-0 mt-0.5"
+                      className="text-muted-foreground hover:text-destructive p-1 transition-colors"
                       title="Delete Worksheet"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
-                ))}
-              </div>
+
+                  <div className="space-y-1">
+                    <h3 className="font-title font-bold text-sm leading-snug">{ws.title}</h3>
+                    <p className="text-xs text-muted-foreground line-clamp-2">{ws.description || "Standard worksheet quest."}</p>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-border/50 text-[10px] font-bold text-muted-foreground">
+                    <span>{ws.questionsCount} Questions</span>
+                    <span>{ws.attemptsCount} Attempts Completed</span>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -703,87 +698,59 @@ export function ParentDashboard({
 
       {/* Tab: Settings */}
       {activeTab === "settings" && (
-        <div className="max-w-xl">
-          <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-sm space-y-6">
-            <h2 className="text-lg font-title font-extrabold tracking-tight flex items-center gap-2 border-b border-border/80 pb-3">
-              <SettingsIcon className="h-5 w-5 text-primary" />
-              Configure System Options
-            </h2>
-
-            {settingsMsg && (
-              <div className={`p-4 rounded-xl text-xs font-bold border flex items-center gap-2 ${
-                settingsMsg.type === "success" 
-                  ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                  : "bg-destructive/10 text-destructive border-destructive/20"
-              }`}>
-                <AlertCircle className="h-4.5 w-4.5 shrink-0" />
-                <span>{settingsMsg.text}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveSettings} className="space-y-6 text-xs font-bold">
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground">Academy Name</label>
-                  <input
-                    type="text"
-                    value={settings.systemName}
-                    onChange={(e) => setSettings({ ...settings, systemName: e.target.value })}
-                    className="w-full p-3 rounded-lg border border-border bg-background outline-none focus:border-primary"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground">Parent Supervisor PIN</label>
-                  <input
-                    type="text"
-                    maxLength={4}
-                    value={settings.parentPin}
-                    onChange={(e) => setSettings({ ...settings, parentPin: e.target.value.replace(/\D/g, "") })}
-                    placeholder="Enter 4 digits"
-                    className="w-full p-3 rounded-lg border border-border bg-background outline-none focus:border-primary tracking-widest text-center text-sm"
-                  />
-                  <p className="text-[10px] text-muted-foreground font-normal">Use this PIN to access the parent dashboard on all device interfaces.</p>
-                </div>
-
-                <div className="border-t border-border/60 my-4 pt-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="text-left space-y-0.5">
-                      <span className="text-foreground font-extrabold block">Volume & Audio Synthesis</span>
-                      <span className="text-[10px] text-muted-foreground font-normal">Enable micro sounds and celebrations inside worksheets.</span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.volumeEnabled}
-                      onChange={(e) => setSettings({ ...settings, volumeEnabled: e.target.checked })}
-                      className="h-5 w-5 accent-primary cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-border/40 pt-3">
-                    <div className="text-left space-y-0.5">
-                      <span className="text-foreground font-extrabold block">Local Network Broadcast</span>
-                      <span className="text-[10px] text-muted-foreground font-normal">Configure the system to bind to local addresses for tablets/iPads.</span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.localNetworkAccess}
-                      onChange={(e) => setSettings({ ...settings, localNetworkAccess: e.target.checked })}
-                      className="h-5 w-5 accent-primary cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground font-black shadow-md transition-all flex items-center justify-center gap-1.5"
-              >
-                <Check className="h-4.5 w-4.5" />
-                Save Settings Configuration
-              </button>
-            </form>
+        <div className="max-w-xl mx-auto rounded-xl border border-border bg-card p-6 shadow-sm space-y-6">
+          <div className="space-y-1">
+            <h2 className="text-lg font-title font-extrabold tracking-tight">System Preferences & Security</h2>
+            <p className="text-xs text-muted-foreground">Manage your parent PIN and application configuration.</p>
           </div>
+
+          {settingsMsg && (
+            <div className={`p-3 rounded-lg text-xs font-bold text-center ${
+              settingsMsg.type === "success" ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20" : "bg-destructive/10 text-destructive border border-destructive/20"
+            }`}>
+              {settingsMsg.text}
+            </div>
+          )}
+
+          <form onSubmit={handleSaveSettings} className="space-y-4 text-xs font-bold">
+            <div className="space-y-1">
+              <label className="text-muted-foreground block">System Name</label>
+              <input
+                type="text"
+                value={settings.systemName}
+                onChange={(e) => setSettings({ ...settings, systemName: e.target.value })}
+                className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-muted-foreground block">Parent PIN (4 Digits)</label>
+              <input
+                type="password"
+                maxLength={4}
+                value={settings.parentPin}
+                onChange={(e) => setSettings({ ...settings, parentPin: e.target.value })}
+                className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary tracking-widest font-mono text-center text-sm"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-foreground">Enable Sound Effects Synthesizer</span>
+              <input
+                type="checkbox"
+                checked={settings.volumeEnabled}
+                onChange={(e) => setSettings({ ...settings, volumeEnabled: e.target.checked })}
+                className="h-4 w-4 rounded accent-primary cursor-pointer"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground font-black shadow-sm transition-all mt-4"
+            >
+              Save System Settings
+            </button>
+          </form>
         </div>
       )}
     </div>

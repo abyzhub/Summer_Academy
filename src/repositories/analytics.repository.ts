@@ -1,0 +1,122 @@
+import { prisma } from "@/lib/prisma";
+import { ALL_LEARNING_DOMAINS, evaluateDomainRecommendation } from "@/lib/learning-engine";
+
+export async function getStudentDomainAnalytics(studentId: string) {
+  const existingRecords = await prisma.domainAnalytics.findMany({
+    where: { studentId },
+  });
+
+  const recordMap = new Map(existingRecords.map((r) => [r.domain, r]));
+
+  // Ensure all 11 domains are represented
+  return ALL_LEARNING_DOMAINS.map((domain) => {
+    if (recordMap.has(domain)) {
+      return recordMap.get(domain)!;
+    }
+    return {
+      id: `temp_${domain}`,
+      studentId,
+      domain,
+      accuracy: 0.0,
+      averageAccuracy: 0.0,
+      totalTimeSeconds: 0,
+      avgTimeSeconds: 0,
+      attemptsCount: 0,
+      totalXP: 0,
+      currentStreak: 0,
+      highestStreak: 0,
+      difficulty: "Intermediate",
+      recommendation: "Keep same" as const,
+      recReason: "No attempts recorded yet for this domain.",
+      updatedAt: new Date(),
+    };
+  });
+}
+
+export async function updateDomainAnalyticsForAttempt(
+  studentId: string,
+  domainStats: Record<string, { totalQuestions: number; correctCount: number; pointsEarned: number; timeSeconds: number }>
+) {
+  return prisma.$transaction(async (tx) => {
+    let overallStreakIncrement = true;
+
+    for (const [domainName, stats] of Object.entries(domainStats)) {
+      const attemptAccuracy = stats.totalQuestions > 0 ? (stats.correctCount / stats.totalQuestions) * 100 : 0;
+      if (attemptAccuracy < 75) overallStreakIncrement = false;
+
+      const existing = await tx.domainAnalytics.findUnique({
+        where: {
+          studentId_domain: {
+            studentId,
+            domain: domainName,
+          },
+        },
+      });
+
+      const attemptsCount = (existing?.attemptsCount || 0) + 1;
+      const totalTimeSeconds = (existing?.totalTimeSeconds || 0) + stats.timeSeconds;
+      const avgTimeSeconds = Math.round(totalTimeSeconds / attemptsCount);
+
+      const prevAvg = existing?.averageAccuracy || 0;
+      const newAverageAccuracy = Math.round((prevAvg * (attemptsCount - 1) + attemptAccuracy) / attemptsCount * 10) / 10;
+
+      const currentStreak = attemptAccuracy >= 75 ? (existing?.currentStreak || 0) + 1 : 0;
+      const highestStreak = Math.max(currentStreak, existing?.highestStreak || 0);
+      const totalXP = (existing?.totalXP || 0) + stats.pointsEarned;
+
+      // Evaluate deterministic recommendation
+      const rec = evaluateDomainRecommendation(newAverageAccuracy, attemptsCount, existing?.difficulty || "Intermediate");
+
+      await tx.domainAnalytics.upsert({
+        where: {
+          studentId_domain: {
+            studentId,
+            domain: domainName,
+          },
+        },
+        update: {
+          accuracy: Math.round(attemptAccuracy * 10) / 10,
+          averageAccuracy: newAverageAccuracy,
+          totalTimeSeconds,
+          avgTimeSeconds,
+          attemptsCount,
+          totalXP,
+          currentStreak,
+          highestStreak,
+          difficulty: rec.nextDifficulty,
+          recommendation: rec.recommendation,
+          recReason: rec.reason,
+        },
+        create: {
+          studentId,
+          domain: domainName,
+          accuracy: Math.round(attemptAccuracy * 10) / 10,
+          averageAccuracy: newAverageAccuracy,
+          totalTimeSeconds,
+          avgTimeSeconds,
+          attemptsCount,
+          totalXP,
+          currentStreak,
+          highestStreak,
+          difficulty: rec.nextDifficulty,
+          recommendation: rec.recommendation,
+          recReason: rec.reason,
+        },
+      });
+    }
+
+    // Update overall student streak
+    const student = await tx.student.findUnique({ where: { id: studentId } });
+    if (student) {
+      const newStreak = overallStreakIncrement ? student.currentStreak + 1 : 0;
+      const newHighest = Math.max(newStreak, student.highestStreak);
+      await tx.student.update({
+        where: { id: studentId },
+        data: {
+          currentStreak: newStreak,
+          highestStreak: newHighest,
+        },
+      });
+    }
+  });
+}
