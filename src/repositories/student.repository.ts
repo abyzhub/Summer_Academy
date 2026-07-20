@@ -5,6 +5,11 @@ export async function getStudents() {
     include: {
       theme: true,
       badges: true,
+      skillProgress: {
+        include: {
+          skill: true,
+        },
+      },
     },
   });
 }

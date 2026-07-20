@@ -11,20 +11,35 @@ import {
   Check, 
   AlertCircle, 
   Clock, 
-  Award, 
   ListPlus, 
   Brain,
-  Sparkles
+  Sparkles,
+  Search,
+  Printer,
+  Trophy,
+  Target,
+  TrendingUp,
+  Sun,
+  Moon,
+  Palette
 } from "lucide-react";
 import { LearningEngineCard, DomainAnalyticItem } from "@/components/learning/LearningEngineCard";
 import { ParentAIApproval } from "@/components/parent/ParentAIApproval";
+import { SkillRadarChart } from "@/components/parent/SkillRadarChart";
+import { ActivityHeatmap } from "@/components/parent/ActivityHeatmap";
+import { ExportReportModal } from "@/components/parent/ExportReportModal";
+import { useTheme } from "@/components/ThemeProvider";
 
 interface StudentStats {
   id: string;
   name: string;
   grade: string;
   totalXP: number;
+  currentStreak: number;
+  highestStreak: number;
   badgesCount: number;
+  analytics?: DomainAnalyticItem[];
+  skills?: Array<{ name: string; proficiency: number }>;
 }
 
 interface WorksheetItem {
@@ -71,12 +86,28 @@ export function ParentDashboard({
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"analytics" | "learning" | "ai-approval" | "worksheets" | "settings">("analytics");
+  const [activeTab, setActiveTab] = useState<"overview" | "learning" | "ai-approval" | "worksheets" | "analytics" | "settings">("overview");
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || "");
   const [studentAnalyticsMap, setStudentAnalyticsMap] = useState<Record<string, DomainAnalyticItem[]>>({});
 
   const [settings, setSettings] = useState<SettingsConfig>(initialSettings);
   const [worksheets, setWorksheets] = useState<WorksheetItem[]>(initialWorksheets);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Theme Provider Hook
+  const { isDark, themeColor, setDark, setThemeColor } = useTheme();
+
+  // Export Modal state
+  const [exportModal, setExportModal] = useState<{
+    isOpen: boolean;
+    mode: "report" | "worksheet";
+    studentName?: string;
+    studentGrade?: string;
+    studentXP?: number;
+    analytics?: DomainAnalyticItem[];
+    worksheetTitle?: string;
+    worksheetContent?: string;
+  }>({ isOpen: false, mode: "report" });
 
   // Form states for creating worksheet
   const [wsTitle, setWsTitle] = useState("");
@@ -90,9 +121,18 @@ export function ParentDashboard({
   const [wsStatusMsg, setWsStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [settingsMsg, setSettingsMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Fetch domain analytics for selected student
+  // Populate initial analytics map from server props
   useEffect(() => {
-    if (activeTab === "learning" && selectedStudentId && !studentAnalyticsMap[selectedStudentId]) {
+    const initialMap: Record<string, DomainAnalyticItem[]> = {};
+    students.forEach((s) => {
+      if (s.analytics) initialMap[s.id] = s.analytics;
+    });
+    setStudentAnalyticsMap(initialMap);
+  }, [students]);
+
+  // Fetch domain analytics for selected student if missing
+  useEffect(() => {
+    if (selectedStudentId && !studentAnalyticsMap[selectedStudentId]) {
       fetch(`/api/students/${selectedStudentId}/analytics`)
         .then((res) => res.json())
         .then((data) => {
@@ -105,7 +145,7 @@ export function ParentDashboard({
         })
         .catch(console.error);
     }
-  }, [activeTab, selectedStudentId, studentAnalyticsMap]);
+  }, [selectedStudentId, studentAnalyticsMap]);
 
   // PIN Verification
   const handlePinSubmit = async (e: React.FormEvent) => {
@@ -199,7 +239,6 @@ export function ParentDashboard({
       setWorksheets((prev) => [created, ...prev]);
       setWsStatusMsg({ type: "success", text: `Worksheet "${created.title}" created successfully!` });
 
-      // Reset form
       setWsTitle("");
       setWsDesc("");
       setNewQuestions([{ text: "", type: "MULTIPLE_CHOICE", options: ["", "", "", ""], correctAnswer: "", points: 10 }]);
@@ -249,7 +288,29 @@ export function ParentDashboard({
     }
   };
 
-  // PIN input pad modal
+  // Filtered lists based on search query
+  const filteredAttempts = recentAttempts.filter(
+    (a) =>
+      a.worksheetTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      a.studentName.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const filteredWorksheets = worksheets.filter(
+    (w) =>
+      w.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      w.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      w.gradeLevel.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  // Active student stats & analytics
+  const activeStudent = students.find((s) => s.id === selectedStudentId) || students[0];
+  const activeAnalytics = studentAnalyticsMap[activeStudent?.id || ""] || activeStudent?.analytics || [];
+
+  // Weak & Strong Areas calculation
+  const strongAreas = activeAnalytics.filter((a) => a.averageAccuracy >= 80 && a.attemptsCount > 0);
+  const weakAreas = activeAnalytics.filter((a) => a.averageAccuracy < 65 && a.attemptsCount > 0);
+
+  // PIN Gate Screen
   if (!isVerified) {
     return (
       <div className="flex items-center justify-center py-10 sm:py-16 md:py-24 max-w-sm mx-auto animate-fade-in">
@@ -320,44 +381,58 @@ export function ParentDashboard({
     );
   }
 
-  const activeStudent = students.find((s) => s.id === selectedStudentId) || students[0];
+  // Sorted students for Leaderboard (by XP descending)
+  const leaderboardStudents = [...students].sort((a, b) => b.totalXP - a.totalXP);
 
   return (
     <div className="space-y-8 pb-12 animate-fade-in">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/80 pb-6">
+      {/* Export Printable Report Modal */}
+      <ExportReportModal
+        isOpen={exportModal.isOpen}
+        onClose={() => setExportModal({ ...exportModal, isOpen: false })}
+        mode={exportModal.mode}
+        studentName={exportModal.studentName || activeStudent?.name}
+        studentGrade={exportModal.studentGrade || activeStudent?.grade}
+        studentXP={exportModal.studentXP || activeStudent?.totalXP}
+        analytics={exportModal.analytics || activeAnalytics}
+        worksheetTitle={exportModal.worksheetTitle}
+        worksheetContent={exportModal.worksheetContent}
+      />
+
+      {/* Page Header Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/80 pb-6">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-widest text-destructive bg-destructive/10 px-2 py-0.5 rounded border border-destructive/20">
             Supervisor Mode
           </span>
-          <h1 className="text-3xl font-title font-extrabold tracking-tight mt-1">Parent Dashboard</h1>
+          <h1 className="text-3xl font-title font-extrabold tracking-tight mt-1">Parent Command Center</h1>
         </div>
 
         {/* Tab switchers */}
-        <div className="flex rounded-lg bg-secondary/80 p-1 border border-border/60 overflow-x-auto">
+        <div className="flex rounded-xl bg-secondary/80 p-1 border border-border/60 overflow-x-auto scrollbar-none">
           <button
-            onClick={() => setActiveTab("analytics")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
-              activeTab === "analytics" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            onClick={() => setActiveTab("overview")}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all shrink-0 ${
+              activeTab === "overview" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <BarChart3 className="h-3.5 w-3.5" />
-            Analytics
+            <Trophy className="h-3.5 w-3.5 text-amber-500" />
+            Overview & Leaderboard
           </button>
 
           <button
             onClick={() => setActiveTab("learning")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all shrink-0 ${
               activeTab === "learning" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Brain className="h-3.5 w-3.5 text-primary" />
-            Learning Engine
+            Skill Radar & Adaptive
           </button>
 
           <button
             onClick={() => setActiveTab("ai-approval")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all shrink-0 ${
               activeTab === "ai-approval" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -366,116 +441,264 @@ export function ParentDashboard({
           </button>
 
           <button
+            onClick={() => setActiveTab("analytics")}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all shrink-0 ${
+              activeTab === "analytics" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-emerald-500" />
+            Heatmap & History
+          </button>
+
+          <button
             onClick={() => setActiveTab("worksheets")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all shrink-0 ${
               activeTab === "worksheets" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            Worksheets
+            Worksheets & Print
           </button>
 
           <button
             onClick={() => setActiveTab("settings")}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all shrink-0 ${
               activeTab === "settings" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <SettingsIcon className="h-3.5 w-3.5" />
-            Settings
+            Settings & Themes
           </button>
         </div>
       </div>
 
-      {/* Tab: AI Worksheets & Approval Workflow */}
+      {/* Student Selector Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border border-border bg-card shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-bold text-muted-foreground">Select Active Student:</span>
+          <div className="flex gap-2">
+            {students.map((student) => (
+              <button
+                key={student.id}
+                onClick={() => setSelectedStudentId(student.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
+                  selectedStudentId === student.id
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "bg-secondary text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {student.name} ({student.grade})
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            setExportModal({
+              isOpen: true,
+              mode: "report",
+              studentName: activeStudent?.name,
+              studentGrade: activeStudent?.grade,
+              studentXP: activeStudent?.totalXP,
+              analytics: activeAnalytics,
+            })
+          }
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-bold border border-border/80 transition-all self-start sm:self-auto"
+        >
+          <Printer className="h-3.5 w-3.5 text-primary" />
+          Export Student Progress Report
+        </button>
+      </div>
+
+      {/* Tab 1: Overview & Leaderboard */}
+      {activeTab === "overview" && (
+        <div className="space-y-8">
+          {/* Leaderboard Card Grid */}
+          <section className="space-y-4">
+            <h2 className="text-xl font-title font-extrabold tracking-tight flex items-center gap-2">
+              <Trophy className="h-5 w-5 text-amber-500" />
+              Academy Student Leaderboard
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {leaderboardStudents.map((student, rankIdx) => {
+                const level = Math.floor(student.totalXP / 100) + 1;
+                const medal = rankIdx === 0 ? "🥇" : rankIdx === 1 ? "🥈" : "🥉";
+
+                return (
+                  <div key={student.id} className="relative rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-4">
+                      <div className="flex items-center gap-3">
+                        <span className="text-2xl">{medal}</span>
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary font-title text-xl font-black">
+                          {student.name[0]}
+                        </div>
+                        <div>
+                          <h3 className="font-title font-bold text-lg leading-tight">{student.name}</h3>
+                          <span className="text-xs text-muted-foreground font-bold">{student.grade}</span>
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="text-xl font-black text-primary block">{student.totalXP} XP</span>
+                        <span className="text-xs text-muted-foreground font-bold">Level {level}</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3 text-center text-xs font-bold">
+                      <div className="p-2.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-orange-600 dark:text-orange-400">
+                        <span className="text-[9px] uppercase block text-muted-foreground">Streak</span>
+                        <span>{student.currentStreak} Days 🔥</span>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400">
+                        <span className="text-[9px] uppercase block text-muted-foreground">Badges</span>
+                        <span>{student.badgesCount} Unlocked 🏆</span>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-primary/10 border border-primary/20 text-primary">
+                        <span className="text-[9px] uppercase block text-muted-foreground">Highest Streak</span>
+                        <span>{student.highestStreak} Days</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Tab 2: Skill Radar, Weak & Strong Areas */}
+      {activeTab === "learning" && (
+        <div className="space-y-8">
+          {/* Radar Chart & Weak/Strong Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            {/* Left: SVG Skill Radar Chart */}
+            <div className="lg:col-span-1 rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
+              <h3 className="text-lg font-title font-extrabold flex items-center gap-2 border-b border-border/80 pb-3">
+                <Target className="h-5 w-5 text-primary" />
+                Skill Radar Profile
+              </h3>
+              <SkillRadarChart
+                skills={
+                  activeStudent?.skills && activeStudent.skills.length > 0
+                    ? activeStudent.skills
+                    : activeAnalytics.map((a) => ({ name: a.domain, proficiency: a.averageAccuracy }))
+                }
+              />
+            </div>
+
+            {/* Right: Weak & Strong Areas & Today's Recommendation */}
+            <div className="lg:col-span-2 space-y-6">
+              {/* Today's Recommendation Banner */}
+              <div className="p-5 rounded-2xl border border-primary/30 bg-primary/5 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-primary">
+                  <Sparkles className="h-4 w-4" />
+                  Today&apos;s Adaptive Recommendation
+                </div>
+                <h4 className="text-lg font-title font-extrabold text-foreground">
+                  Focus on {weakAreas.length > 0 ? weakAreas[0].domain : "Maths & Vocabulary"} Practice
+                </h4>
+                <p className="text-xs text-muted-foreground font-medium">
+                  {weakAreas.length > 0
+                    ? `Reinforce fundamental exercises in ${weakAreas.map((w) => w.domain).join(", ")} before advancing.`
+                    : "Excellent overall proficiency! Maintain consistent daily practice quests."}
+                </p>
+              </div>
+
+              {/* Weak & Strong Areas Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Strong Areas */}
+                <div className="p-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 space-y-3">
+                  <h4 className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4" />
+                    Strong Areas (Mastery 80%+)
+                  </h4>
+                  {strongAreas.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">Complete more quest attempts to unlock mastery highlights.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {strongAreas.map((sa) => (
+                        <div key={sa.domain} className="flex justify-between items-center text-xs font-bold p-2 rounded bg-card border border-emerald-500/20">
+                          <span>{sa.domain}</span>
+                          <span className="text-emerald-500">{Math.round(sa.averageAccuracy)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Weak Areas */}
+                <div className="p-5 rounded-2xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                  <h4 className="text-sm font-extrabold text-amber-600 dark:text-amber-400 flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4" />
+                    Weak Areas (Needs Focus &lt; 65%)
+                  </h4>
+                  {weakAreas.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">No weak areas identified! Student is maintaining strong accuracy across all domains.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {weakAreas.map((wa) => (
+                        <div key={wa.domain} className="flex justify-between items-center text-xs font-bold p-2 rounded bg-card border border-amber-500/20">
+                          <span>{wa.domain}</span>
+                          <span className="text-amber-500">{Math.round(wa.averageAccuracy)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Full Learning Engine Cards */}
+              <LearningEngineCard
+                studentName={activeStudent?.name || "Student"}
+                currentStreak={activeStudent?.currentStreak || 0}
+                highestStreak={activeStudent?.highestStreak || 0}
+                analytics={activeAnalytics}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: AI Worksheets & Approvals */}
       {activeTab === "ai-approval" && (
         <ParentAIApproval students={students} />
       )}
 
-      {/* Tab: Learning Engine Recommendations */}
-      {activeTab === "learning" && (
-        <div className="space-y-6">
-          {/* Student Selector Switcher */}
-          <div className="flex items-center gap-3 p-3 rounded-xl border border-border bg-card shadow-sm">
-            <span className="text-xs font-bold text-muted-foreground">Select Student:</span>
-            <div className="flex gap-2">
-              {students.map((student) => (
-                <button
-                  key={student.id}
-                  onClick={() => setSelectedStudentId(student.id)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
-                    selectedStudentId === student.id
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "bg-secondary text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {student.name} ({student.grade})
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {activeStudent && (
-            <LearningEngineCard
-              studentName={activeStudent.name}
-              currentStreak={0}
-              highestStreak={0}
-              analytics={studentAnalyticsMap[activeStudent.id] || []}
-            />
-          )}
-        </div>
-      )}
-
-      {/* Tab: Analytics */}
+      {/* Tab 4: Analytics & Heatmap */}
       {activeTab === "analytics" && (
         <div className="space-y-8">
-          {/* Kids stats summary */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {students.map((student) => {
-              const level = Math.floor(student.totalXP / 100) + 1;
-              return (
-                <div key={student.id} className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between border-b border-border/65 pb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary font-title text-lg font-black">
-                        {student.name[0]}
-                      </div>
-                      <div className="text-left">
-                        <h3 className="font-title font-bold text-base leading-none">{student.name}</h3>
-                        <span className="text-[10px] text-muted-foreground font-bold">{student.grade}</span>
-                      </div>
-                    </div>
-                    <span className="flex items-center gap-1 text-xs font-extrabold text-amber-500">
-                      <Award className="h-4 w-4 fill-amber-500/20" />
-                      {student.badgesCount} Badges
-                    </span>
-                  </div>
+          {/* 30-Day Activity Heatmap */}
+          <section className="p-6 rounded-2xl border border-border bg-card shadow-sm space-y-4">
+            <ActivityHeatmap attempts={recentAttempts as unknown as Array<{ completedAt: string | Date; score: number; totalQuestions: number }>} daysCount={30} />
+          </section>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="p-3 bg-secondary/30 rounded-lg">
-                      <span className="text-[10px] text-muted-foreground font-bold uppercase block mb-0.5">Current Level</span>
-                      <span className="text-lg font-black text-primary">Level {level}</span>
-                    </div>
-                    <div className="p-3 bg-secondary/30 rounded-lg">
-                      <span className="text-[10px] text-muted-foreground font-bold uppercase block mb-0.5">Accumulated XP</span>
-                      <span className="text-lg font-black text-foreground">{student.totalXP} XP</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Recent activity attempts log */}
+          {/* Search History & Recent Attempts Log */}
           <section className="space-y-4">
-            <h2 className="text-lg font-title font-extrabold tracking-tight flex items-center gap-2">
-              <Clock className="h-5 w-5 text-muted-foreground" />
-              Live Classroom Activity Log
-            </h2>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <h2 className="text-xl font-title font-extrabold tracking-tight flex items-center gap-2">
+                <Clock className="h-5 w-5 text-primary" />
+                Classroom Activity & Attempt Search History
+              </h2>
 
-            {recentAttempts.length === 0 ? (
+              {/* Search input */}
+              <div className="relative w-full sm:w-72">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search student or worksheet..."
+                  className="w-full pl-9 pr-4 py-2 rounded-xl border border-border bg-card text-xs font-bold outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+
+            {filteredAttempts.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground font-medium">
-                No classroom logs recorded yet. Once kids complete their worksheets, attempts will display here.
+                No attempt logs match your search query.
               </div>
             ) : (
               <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
@@ -491,7 +714,7 @@ export function ParentDashboard({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {recentAttempts.map((attempt) => {
+                      {filteredAttempts.map((attempt) => {
                         const accuracy = Math.round((attempt.score / attempt.totalQuestions) * 100);
                         const date = new Date(attempt.completedAt).toLocaleDateString("en-US", {
                           month: "short",
@@ -518,7 +741,7 @@ export function ParentDashboard({
         </div>
       )}
 
-      {/* Tab: Worksheets */}
+      {/* Tab 5: Worksheets & Export Printable */}
       {activeTab === "worksheets" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Worksheet creation form */}
@@ -575,17 +798,6 @@ export function ParentDashboard({
                       <option value="Geography">Geography</option>
                     </select>
                   </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-muted-foreground block">Description</label>
-                  <textarea
-                    rows={2}
-                    value={wsDesc}
-                    onChange={(e) => setWsDesc(e.target.value)}
-                    placeholder="Short description..."
-                    className="w-full p-2.5 rounded-lg border border-border bg-background text-xs font-medium outline-none focus:border-primary resize-none"
-                  />
                 </div>
 
                 {/* Question items builder */}
@@ -678,33 +890,46 @@ export function ParentDashboard({
           {/* Published Worksheets List */}
           <div className="lg:col-span-2 space-y-4">
             <h2 className="text-lg font-title font-extrabold tracking-tight flex items-center justify-between">
-              <span>All Active Worksheets ({worksheets.length})</span>
+              <span>All Active Worksheets ({filteredWorksheets.length})</span>
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {worksheets.map((ws) => (
+              {filteredWorksheets.map((ws) => (
                 <div key={ws.id} className="p-4 rounded-xl border border-border bg-card shadow-sm space-y-3 relative group">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
                       {ws.gradeLevel} • {ws.subject}
                     </span>
-                    <button
-                      onClick={() => handleDeleteWorksheet(ws.id)}
-                      className="text-muted-foreground hover:text-destructive p-1 transition-colors"
-                      title="Delete Worksheet"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExportModal({
+                            isOpen: true,
+                            mode: "worksheet",
+                            worksheetTitle: ws.title,
+                            worksheetContent: `<div className="space-y-4"><h2>${ws.title}</h2><p>${ws.description}</p><p>Questions Count: ${ws.questionsCount}</p></div>`,
+                          })
+                        }
+                        className="text-muted-foreground hover:text-foreground p-1 transition-colors"
+                        title="Export Printable Worksheet"
+                      >
+                        <Printer className="h-4 w-4 text-primary" />
+                      </button>
+
+                      <button
+                        onClick={() => handleDeleteWorksheet(ws.id)}
+                        className="text-muted-foreground hover:text-destructive p-1 transition-colors"
+                        title="Delete Worksheet"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-1">
                     <h3 className="font-title font-bold text-sm leading-snug">{ws.title}</h3>
                     <p className="text-xs text-muted-foreground line-clamp-2">{ws.description || "Standard worksheet quest."}</p>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-border/50 text-[10px] font-bold text-muted-foreground">
-                    <span>{ws.questionsCount} Questions</span>
-                    <span>{ws.attemptsCount} Attempts Completed</span>
                   </div>
                 </div>
               ))}
@@ -713,14 +938,73 @@ export function ParentDashboard({
         </div>
       )}
 
-      {/* Tab: Settings */}
+      {/* Tab 6: Settings & Theme Selector */}
       {activeTab === "settings" && (
-        <div className="max-w-xl mx-auto rounded-xl border border-border bg-card p-6 shadow-sm space-y-6">
+        <div className="max-w-2xl mx-auto rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm space-y-8">
           <div className="space-y-1">
-            <h2 className="text-lg font-title font-extrabold tracking-tight">System Preferences & Security</h2>
-            <p className="text-xs text-muted-foreground">Manage your parent PIN and application configuration.</p>
+            <h2 className="text-xl font-title font-extrabold tracking-tight">System Configuration & Theme Selector</h2>
+            <p className="text-xs text-muted-foreground">Manage your parent PIN, system theme, and accent colors.</p>
           </div>
 
+          {/* Theme & Palette Selector */}
+          <div className="space-y-4 border-b border-border pb-6">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-primary flex items-center gap-1.5">
+              <Palette className="h-4 w-4" />
+              Theme & Palette Selector
+            </h3>
+
+            {/* Light / Dark Mode Toggle */}
+            <div className="grid grid-cols-2 gap-3 max-w-sm">
+              <button
+                type="button"
+                onClick={() => setDark(false)}
+                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
+                  !isDark ? "border-primary bg-primary/10 text-primary shadow-xs font-black" : "border-border bg-secondary/30 text-muted-foreground"
+                }`}
+              >
+                <Sun className="h-4 w-4" />
+                Light Mode
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDark(true)}
+                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
+                  isDark ? "border-primary bg-primary/10 text-primary shadow-xs font-black" : "border-border bg-secondary/30 text-muted-foreground"
+                }`}
+              >
+                <Moon className="h-4 w-4" />
+                Dark Mode
+              </button>
+            </div>
+
+            {/* Accent Color Palette Switcher */}
+            <div className="space-y-2 pt-2">
+              <span className="text-xs font-bold text-muted-foreground block">Primary Color Accent:</span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {[
+                  { name: "blue", label: "Ocean Blue", bg: "bg-blue-500" },
+                  { name: "violet", label: "Royal Violet", bg: "bg-violet-500" },
+                  { name: "emerald", label: "Emerald Green", bg: "bg-emerald-500" },
+                  { name: "amber", label: "Golden Amber", bg: "bg-amber-500" },
+                ].map((c) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    onClick={() => setThemeColor(c.name as "blue" | "violet" | "emerald" | "amber")}
+                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-extrabold transition-all ${
+                      themeColor === c.name ? "border-primary bg-primary/10 text-primary shadow-xs" : "border-border bg-secondary/30 text-muted-foreground"
+                    }`}
+                  >
+                    <div className={`h-3.5 w-3.5 rounded-full ${c.bg}`} />
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* System Settings Form */}
           {settingsMsg && (
             <div className={`p-3 rounded-lg text-xs font-bold text-center ${
               settingsMsg.type === "success" ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20" : "bg-destructive/10 text-destructive border border-destructive/20"
@@ -736,7 +1020,7 @@ export function ParentDashboard({
                 type="text"
                 value={settings.systemName}
                 onChange={(e) => setSettings({ ...settings, systemName: e.target.value })}
-                className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary"
+                className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold"
               />
             </div>
 
@@ -752,7 +1036,7 @@ export function ParentDashboard({
             </div>
 
             <div className="flex items-center justify-between pt-2">
-              <span className="text-foreground">Enable Sound Effects Synthesizer</span>
+              <span className="text-foreground">Enable Audio Synthesizer</span>
               <input
                 type="checkbox"
                 checked={settings.volumeEnabled}
@@ -763,9 +1047,9 @@ export function ParentDashboard({
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground font-black shadow-sm transition-all mt-4"
+              className="w-full py-3 rounded-xl bg-primary hover:bg-primary/95 text-primary-foreground font-black shadow-md transition-all mt-4 text-sm"
             >
-              Save System Settings
+              Save Parent Settings
             </button>
           </form>
         </div>

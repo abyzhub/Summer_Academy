@@ -2,6 +2,7 @@ import React from "react";
 import { getSettings } from "@/repositories/settings.repository";
 import { getStudents } from "@/repositories/student.repository";
 import { getWorksheets, getRecentAttempts } from "@/repositories/worksheet.repository";
+import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { ParentDashboard } from "@/components/ParentDashboard";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +12,14 @@ export default async function ParentPage() {
     getSettings(),
     getStudents(),
     getWorksheets(),
-    getRecentAttempts(20),
+    getRecentAttempts(30),
   ]);
 
-  // Clean data models to make them serializable for Client Component
+  // Fetch domain analytics for each student
+  const studentAnalyticsList = await Promise.all(
+    students.map((s) => getStudentDomainAnalytics(s.id))
+  );
+
   const serializedSettings = {
     parentPin: settings.parentPin,
     systemName: settings.systemName,
@@ -23,12 +28,33 @@ export default async function ParentPage() {
     localNetworkAccess: settings.localNetworkAccess,
   };
 
-  const serializedStudents = students.map((s) => ({
+  const serializedStudents = students.map((s, idx) => ({
     id: s.id,
     name: s.name,
     grade: s.grade,
     totalXP: s.totalXP,
+    currentStreak: s.currentStreak || 0,
+    highestStreak: s.highestStreak || 0,
     badgesCount: s.badges.length,
+    analytics: (studentAnalyticsList[idx] || []).map((a) => ({
+      id: a.id,
+      domain: a.domain,
+      accuracy: a.accuracy,
+      averageAccuracy: a.averageAccuracy,
+      totalTimeSeconds: a.totalTimeSeconds,
+      avgTimeSeconds: a.avgTimeSeconds,
+      attemptsCount: a.attemptsCount,
+      totalXP: a.totalXP,
+      currentStreak: a.currentStreak,
+      highestStreak: a.highestStreak,
+      difficulty: a.difficulty,
+      recommendation: a.recommendation as import("@/components/learning/LearningEngineCard").DomainAnalyticItem["recommendation"],
+      recReason: a.recReason,
+    })),
+    skills: (s.skillProgress || []).map((sp) => ({
+      name: sp.skill.name,
+      proficiency: sp.proficiency,
+    })),
   }));
 
   const serializedWorksheets = worksheets.map((w) => ({
