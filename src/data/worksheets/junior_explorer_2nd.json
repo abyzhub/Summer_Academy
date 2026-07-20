@@ -1,0 +1,157 @@
+{
+  "id": "ws_junior_explorer_2nd",
+  "title": "Junior Explorer Summer Quest",
+  "description": "Fun, section-based activity worksheet for 2nd Class learners.",
+  "gradeLevel": "2nd Class",
+  "subject": "General Knowledge",
+  "estimatedMinutes": 20,
+  "sections": [
+    {
+      "id": "sec_comprehension_2nd",
+      "title": "1. Comprehension",
+      "subject": "Comprehension",
+      "passage": "Barnaby the bear loves honey. Every morning, he walks down to the big oak tree by the river. The bees in the tree are Barnaby's friends. They share a small jar of sweet golden honey with him every day.",
+      "questions": [
+        {
+          "id": "q_comp_2nd_1",
+          "sectionId": "sec_comprehension_2nd",
+          "type": "MULTIPLE_CHOICE",
+          "text": "What is Barnaby's favorite food?",
+          "options": ["Apples", "Honey", "Fish", "Berries"],
+          "correctAnswer": "Honey",
+          "points": 10
+        }
+      ]
+    },
+    {
+      "id": "sec_grammar_2nd",
+      "title": "2. Grammar",
+      "subject": "Grammar",
+      "questions": [
+        {
+          "id": "q_gram_2nd_1",
+          "sectionId": "sec_grammar_2nd",
+          "type": "FILL_IN_BLANK",
+          "text": "Complete the sentence:",
+          "template": "The puppy [blank1] across the green garden.",
+          "blanks": [
+            {
+              "id": "blank1",
+              "correctAnswer": "ran",
+              "acceptableAnswers": ["ran", "played", "walked"]
+            }
+          ],
+          "points": 10
+        }
+      ]
+    },
+    {
+      "id": "sec_maths_2nd",
+      "title": "3. Maths",
+      "subject": "Maths",
+      "questions": [
+        {
+          "id": "q_math_2nd_1",
+          "sectionId": "sec_maths_2nd",
+          "type": "NUMBER_INPUT",
+          "text": "What is 24 + 18?",
+          "correctAnswer": 42,
+          "points": 10
+        },
+        {
+          "id": "q_math_2nd_2",
+          "sectionId": "sec_maths_2nd",
+          "type": "ORDERING",
+          "text": "Order these numbers from smallest to largest:",
+          "items": ["15", "8", "42", "27"],
+          "correctOrder": ["8", "15", "27", "42"],
+          "points": 10
+        }
+      ]
+    },
+    {
+      "id": "sec_spelling_2nd",
+      "title": "4. Spelling",
+      "subject": "Spelling",
+      "questions": [
+        {
+          "id": "q_spell_2nd_1",
+          "sectionId": "sec_spelling_2nd",
+          "type": "MULTIPLE_CHOICE",
+          "text": "Which is the correct spelling?",
+          "options": ["Simmer", "Summer", "Summr", "Sommer"],
+          "correctAnswer": "Summer",
+          "points": 10
+        }
+      ]
+    },
+    {
+      "id": "sec_vocab_2nd",
+      "title": "5. Vocabulary",
+      "subject": "Vocabulary",
+      "questions": [
+        {
+          "id": "q_vocab_2nd_1",
+          "sectionId": "sec_vocab_2nd",
+          "type": "MATCHING",
+          "text": "Match the word to its opposite:",
+          "pairs": [
+            { "id": "v1", "left": "Hot", "right": "Cold" },
+            { "id": "v2", "left": "Big", "right": "Small" },
+            { "id": "v3", "left": "Fast", "right": "Slow" }
+          ],
+          "points": 15
+        }
+      ]
+    },
+    {
+      "id": "sec_geo_2nd",
+      "title": "6. Geography",
+      "subject": "Geography",
+      "questions": [
+        {
+          "id": "q_geo_2nd_1",
+          "sectionId": "sec_geo_2nd",
+          "type": "MULTIPLE_CHOICE",
+          "text": "What color is a globe used to represent oceans and seas?",
+          "options": ["Green", "Blue", "Brown", "Yellow"],
+          "correctAnswer": "Blue",
+          "points": 10
+        }
+      ]
+    },
+    {
+      "id": "sec_star_2nd",
+      "title": "7. Challenge Star 🌟",
+      "subject": "Challenge Star",
+      "isChallenge": true,
+      "questions": [
+        {
+          "id": "q_star_2nd_1",
+          "sectionId": "sec_star_2nd",
+          "type": "NUMBER_INPUT",
+          "text": "If double a number is 20, what is the number?",
+          "correctAnswer": 10,
+          "points": 20
+        }
+      ]
+    },
+    {
+      "id": "sec_super_2nd",
+      "title": "8. Super Challenge ⚡",
+      "subject": "Super Challenge",
+      "isSuperChallenge": true,
+      "questions": [
+        {
+          "id": "q_super_2nd_1",
+          "sectionId": "sec_super_2nd",
+          "type": "PARAGRAPH_ANSWER",
+          "text": "Write 2 sentences about your favorite animal and why you like it.",
+          "minWords": 8,
+          "placeholder": "My favorite animal is...",
+          "points": 20
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+import { prisma } from "@/lib/prisma";
+
+export async function getStudents() {
+  return prisma.student.findMany({
+    include: {
+      theme: true,
+      badges: true,
+    },
+  });
+}
+
+export async function getStudentById(id: string) {
+  return prisma.student.findUnique({
+    where: { id },
+    include: {
+      theme: true,
+      badges: true,
+      attempts: {
+        include: {
+          worksheet: true,
+        },
+        orderBy: {
+          completedAt: "desc",
+        },
+      },
+      lessonPlans: {
+        orderBy: {
+          startDate: "desc",
+        },
+      },
+      skillProgress: {
+        include: {
+          skill: true,
+        },
+      },
+      xpEvents: {
+        orderBy: {
+          createdAt: "desc",
+        },
+        take: 10,
+      },
+    },
+  });
+}
+
+export async function updateStudentXP(studentId: string, amount: number, description: string) {
+  return prisma.$transaction(async (tx) => {
+    const student = await tx.student.findUnique({
+      where: { id: studentId },
+      include: { badges: true },
+    });
+
+    if (!student) throw new Error("Student not found");
+
+    const newXP = student.totalXP + amount;
+
+    // Log XP event
+    await tx.xPEvent.create({
+      data: {
+        studentId,
+        amount,
+        description,
+      },
+    });
+
+    // Find auto-unlock badges by XP threshold not already unlocked
+    const eligibleBadges = await tx.badge.findMany({
+      where: {
+        xpThreshold: {
+          gt: 0,
+          lte: newXP,
+        },
+        id: {
+          notIn: student.badges.map((b) => b.id),
+        },
+      },
+    });
+
+    // Update student XP and connect new badges
+    return tx.student.update({
+      where: { id: studentId },
+      data: {
+        totalXP: newXP,
+        badges: {
+          connect: eligibleBadges.map((b) => ({ id: b.id })),
+        },
+      },
+      include: {
+        theme: true,
+        badges: true,
+      },
+    });
+  });
+}
+
+export async function updateStudentTheme(
+  studentId: string,
+  primaryColor: string,
+  isDark: boolean,
+  fontPreference: string
+) {
+  return prisma.theme.upsert({
+    where: { studentId },
+    update: {
+      primaryColor,
+      isDark,
+      fontPreference,
+    },
+    create: {
+      studentId,
+      primaryColor,
+      isDark,
+      fontPreference,
+    },
+  });
+}

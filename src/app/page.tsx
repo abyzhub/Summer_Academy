@@ -1,103 +1,166 @@
-import Image from "next/image";
+import React from "react";
+import Link from "next/link";
+import { getStudents } from "@/repositories/student.repository";
+import { 
+  Sparkles, 
+  Lock, 
+  ChevronRight, 
+  Award, 
+  BookOpen, 
+  Zap 
+} from "lucide-react";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const students = await getStudents();
+
+  // Color mappings for UI highlights
+  const colorMap = {
+    blue: {
+      border: "border-blue-200 dark:border-blue-900/50",
+      bg: "bg-blue-50/50 dark:bg-blue-950/20",
+      accent: "text-blue-500",
+      gradient: "from-blue-500 to-indigo-500",
+      hover: "hover:border-blue-400 dark:hover:border-blue-700",
+      shadow: "shadow-blue-100 dark:shadow-none"
+    },
+    violet: {
+      border: "border-violet-200 dark:border-violet-900/50",
+      bg: "bg-violet-50/50 dark:bg-violet-950/20",
+      accent: "text-violet-500",
+      gradient: "from-violet-500 to-purple-500",
+      hover: "hover:border-violet-400 dark:hover:border-violet-700",
+      shadow: "shadow-violet-100 dark:shadow-none"
+    },
+    emerald: {
+      border: "border-emerald-200 dark:border-emerald-900/50",
+      bg: "bg-emerald-50/50 dark:bg-emerald-950/20",
+      accent: "text-emerald-500",
+      gradient: "from-emerald-500 to-teal-500",
+      hover: "hover:border-emerald-400 dark:hover:border-emerald-700",
+      shadow: "shadow-emerald-100 dark:shadow-none"
+    },
+    amber: {
+      border: "border-amber-200 dark:border-amber-900/50",
+      bg: "bg-amber-50/50 dark:bg-amber-950/20",
+      accent: "text-amber-500",
+      gradient: "from-amber-500 to-orange-500",
+      hover: "hover:border-amber-400 dark:hover:border-amber-700",
+      shadow: "shadow-amber-100 dark:shadow-none"
+    }
+  };
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
-
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+    <div className="flex flex-col items-center justify-center py-10 sm:py-16 md:py-20 max-w-4xl mx-auto">
+      {/* Hero Header */}
+      <div className="text-center space-y-4 mb-12 sm:mb-16">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-bold text-primary animate-pulse-slow">
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>Local Network Classroom Edition</span>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+        <h1 className="text-4xl sm:text-5xl md:text-6xl font-title font-extrabold tracking-tight">
+          Welcome to <span className="bg-gradient-to-r from-blue-500 via-violet-500 to-purple-600 bg-clip-text text-transparent">Dad&apos;s Summer Academy</span>
+        </h1>
+        <p className="text-muted-foreground text-sm sm:text-base md:text-lg max-w-xl mx-auto">
+          Choose your student profile card below to view your dashboard, earn cool badges, collect XP, and complete your worksheets!
+        </p>
+      </div>
+
+      {/* Student Cards Section */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-3xl mb-16">
+        {students.map((student) => {
+          const colorKey = (student.theme?.primaryColor || "blue") as keyof typeof colorMap;
+          const styles = colorMap[colorKey] || colorMap.blue;
+          
+          const level = Math.floor(student.totalXP / 100) + 1;
+          const xpInLevel = student.totalXP % 100;
+
+          return (
+            <Link
+              key={student.id}
+              href={`/student/${student.id}`}
+              className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border ${styles.border} ${styles.bg} p-6 sm:p-8 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${styles.shadow}`}
+            >
+              {/* Gradient card accent top bar */}
+              <div className={`absolute top-0 left-0 right-0 h-2 bg-gradient-to-r ${styles.gradient}`} />
+              
+              <div className="space-y-6">
+                {/* Header info */}
+                <div className="flex items-center justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-extrabold text-muted-foreground uppercase tracking-widest">
+                      {student.grade}
+                    </span>
+                    <h2 className="text-2xl font-title font-extrabold tracking-tight group-hover:text-primary transition-colors">
+                      {student.name}
+                    </h2>
+                  </div>
+                  
+                  {/* Large avatar letter */}
+                  <div className={`flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br ${styles.gradient} text-white font-title text-2xl font-black shadow-md shadow-black/10`}>
+                    {student.name[0]}
+                  </div>
+                </div>
+
+                {/* Level / XP info */}
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs font-bold text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <Zap className={`h-3.5 w-3.5 ${styles.accent}`} />
+                      Level {level}
+                    </span>
+                    <span>{student.totalXP} Total XP</span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-secondary overflow-hidden border border-border/40">
+                    <div 
+                      className={`h-full rounded-full bg-gradient-to-r ${styles.gradient} transition-all duration-500`}
+                      style={{ width: `${xpInLevel}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Badges / Worksheets quick stats */}
+                <div className="flex items-center gap-4 text-xs font-bold text-muted-foreground border-t border-border/60 pt-4">
+                  <div className="flex items-center gap-1">
+                    <Award className="h-4 w-4 text-amber-500" />
+                    <span>{student.badges.length} Badges</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <BookOpen className="h-4 w-4 text-primary" />
+                    <span>{student.grade === "2nd Class" ? "2 Active Tasks" : "2 Active Tasks"}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Entry button arrow */}
+              <div className="flex items-center justify-end mt-6 text-sm font-bold text-primary gap-1 group-hover:translate-x-1 transition-all">
+                <span>Enter Dashboard</span>
+                <ChevronRight className="h-4 w-4" />
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+
+      {/* Parent portal CTA */}
+      <div className="w-full max-w-md">
+        <Link
+          href="/parent"
+          className="flex items-center justify-between p-4 rounded-xl border border-border hover:border-foreground/20 hover:bg-secondary/40 transition-all group"
         >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-destructive/10 text-destructive border border-destructive/20">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div className="text-left">
+              <h3 className="text-sm font-bold text-foreground">Parent Dashboard Gate</h3>
+              <p className="text-xs text-muted-foreground">Manage tasks, worksheets, and view kids&apos; logs.</p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:translate-x-1 transition-all" />
+        </Link>
+      </div>
     </div>
   );
 }

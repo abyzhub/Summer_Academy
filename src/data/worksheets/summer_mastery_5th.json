@@ -1,0 +1,262 @@
+{
+  "id": "ws_summer_mastery_5th",
+  "title": "Summer Academy Mastery Quest",
+  "description": "Comprehensive multi-disciplinary worksheet featuring 8 core sections and interactive question formats.",
+  "gradeLevel": "5th Class",
+  "subject": "General Knowledge",
+  "estimatedMinutes": 30,
+  "sections": [
+    {
+      "id": "sec_comprehension",
+      "title": "1. Reading Comprehension",
+      "subject": "Comprehension",
+      "description": "Read the passage carefully and answer the questions.",
+      "passage": "Deep within the Atlantic Ocean lies the Sargasso Sea, a unique ecosystem with no land boundaries. Enclosed by oceanic currents, it is named after Sargassum, a floating golden-brown seaweed that forms vast mats across the water. These floating forests provide shelter, breeding grounds, and feeding zones for hundreds of marine species, including baby sea turtles, eels, and blue marlin. Unlike other seas defined by land masses, the Sargasso Sea is defined entirely by currents.",
+      "questions": [
+        {
+          "id": "q_comp_1",
+          "sectionId": "sec_comprehension",
+          "type": "MULTIPLE_CHOICE",
+          "text": "What makes the Sargasso Sea unique compared to other seas?",
+          "options": [
+            "It is surrounded by high mountains",
+            "It is defined by ocean currents without land boundaries",
+            "It contains no marine life",
+            "It is located in the Indian Ocean"
+          ],
+          "correctAnswer": "It is defined by ocean currents without land boundaries",
+          "points": 10,
+          "explanation": "The passage notes that unlike other seas defined by land, the Sargasso Sea is defined entirely by currents.",
+          "supportHint": "Look for how the sea is bounded in the first two sentences."
+        },
+        {
+          "id": "q_comp_2",
+          "sectionId": "sec_comprehension",
+          "type": "PARAGRAPH_ANSWER",
+          "text": "Explain why the Sargassum seaweed is crucial for marine species in this sea.",
+          "minWords": 8,
+          "placeholder": "Write your explanation here...",
+          "sampleAnswer": "Sargassum forms floating mats that provide essential shelter, food, and breeding grounds for sea turtles, fish, and eels.",
+          "points": 15,
+          "supportHint": "Mention shelter, breeding, and feeding."
+        }
+      ]
+    },
+    {
+      "id": "sec_grammar",
+      "title": "2. English Grammar",
+      "subject": "Grammar",
+      "description": "Demonstrate mastery of punctuation, verbs, and sentence syntax.",
+      "questions": [
+        {
+          "id": "q_gram_1",
+          "sectionId": "sec_grammar",
+          "type": "FILL_IN_BLANK",
+          "text": "Complete the sentence with the correct verb form and adverb:",
+          "template": "Yesterday, the scientists [blank1] carefully through the data before making their [blank2].",
+          "blanks": [
+            {
+              "id": "blank1",
+              "correctAnswer": "searched",
+              "acceptableAnswers": ["searched", "looked", "examined"]
+            },
+            {
+              "id": "blank2",
+              "correctAnswer": "discovery",
+              "acceptableAnswers": ["discovery", "decision", "conclusion"]
+            }
+          ],
+          "points": 15,
+          "supportHint": "Past tense verb for blank1; noun for blank2."
+        },
+        {
+          "id": "q_gram_2",
+          "sectionId": "sec_grammar",
+          "type": "MULTIPLE_CHOICE",
+          "text": "Identify the sentence that uses a semicolon correctly:",
+          "options": [
+            "The storm was fierce; yet we made it safely back.",
+            "The storm was fierce; we decided to stay indoors.",
+            "The storm; was fierce we stayed inside.",
+            "Because of the storm; we stayed inside."
+          ],
+          "correctAnswer": "The storm was fierce; we decided to stay indoors.",
+          "points": 10
+        }
+      ]
+    },
+    {
+      "id": "sec_maths",
+      "title": "3. Mathematics",
+      "subject": "Maths",
+      "description": "Solve arithmetic challenges, order values, and compute numerical inputs.",
+      "questions": [
+        {
+          "id": "q_math_1",
+          "sectionId": "sec_maths",
+          "type": "NUMBER_INPUT",
+          "text": "Calculate the value of: (15 × 8) + (144 ÷ 12)",
+          "correctAnswer": 132,
+          "points": 10,
+          "supportHint": "15 x 8 = 120, and 144 / 12 = 12."
+        },
+        {
+          "id": "q_math_2",
+          "sectionId": "sec_maths",
+          "type": "ORDERING",
+          "text": "Order these fractions and decimals from SMALLEST to LARGEST:",
+          "items": ["0.75", "1/4", "0.5", "0.1", "1.2"],
+          "correctOrder": ["0.1", "1/4", "0.5", "0.75", "1.2"],
+          "points": 15,
+          "supportHint": "1/4 is equal to 0.25."
+        }
+      ]
+    },
+    {
+      "id": "sec_spelling",
+      "title": "4. Spelling Mastery",
+      "subject": "Spelling",
+      "description": "Identify correctly spelled advanced vocabulary words.",
+      "questions": [
+        {
+          "id": "q_spell_1",
+          "sectionId": "sec_spelling",
+          "type": "MULTIPLE_CHOICE",
+          "text": "Which option shows the correct spelling of the word meaning 'environment'?",
+          "options": [
+            "Enviroment",
+            "Environment",
+            "Environmint",
+            "Envirunment"
+          ],
+          "correctAnswer": "Environment",
+          "points": 10
+        },
+        {
+          "id": "q_spell_2",
+          "sectionId": "sec_spelling",
+          "type": "FILL_IN_BLANK",
+          "text": "Fill in the missing letters to spell the word for 'necessary':",
+          "template": "Water is an [blank1] requirement for human survival.",
+          "blanks": [
+            {
+              "id": "blank1",
+              "correctAnswer": "essential",
+              "acceptableAnswers": ["essential", "indispensable"]
+            }
+          ],
+          "points": 10
+        }
+      ]
+    },
+    {
+      "id": "sec_vocabulary",
+      "title": "5. Vocabulary Expansion",
+      "subject": "Vocabulary",
+      "description": "Match vocabulary terms to their precise definitions.",
+      "questions": [
+        {
+          "id": "q_vocab_1",
+          "sectionId": "sec_vocabulary",
+          "type": "MATCHING",
+          "text": "Match each advanced vocabulary word on the left with its definition on the right:",
+          "pairs": [
+            {
+              "id": "p1",
+              "left": "Resilient",
+              "right": "Able to withstand or recover quickly from difficulties"
+            },
+            {
+              "id": "p2",
+              "left": "Abundant",
+              "right": "Existing or available in large quantities"
+            },
+            {
+              "id": "p3",
+              "left": "Meticulous",
+              "right": "Showing great attention to detail and precision"
+            },
+            {
+              "id": "p4",
+              "left": "Ephemeral",
+              "right": "Lasting for a very short time"
+            }
+          ],
+          "points": 20
+        }
+      ]
+    },
+    {
+      "id": "sec_geography",
+      "title": "6. Geography & World Knowledge",
+      "subject": "Geography",
+      "description": "Test your knowledge of world capitals and geographical order.",
+      "questions": [
+        {
+          "id": "q_geo_1",
+          "sectionId": "sec_geography",
+          "type": "MATCHING",
+          "text": "Match each European country to its capital city:",
+          "pairs": [
+            { "id": "g1", "left": "Ireland", "right": "Dublin" },
+            { "id": "g2", "left": "France", "right": "Paris" },
+            { "id": "g3", "left": "Spain", "right": "Madrid" },
+            { "id": "g4", "left": "Germany", "right": "Berlin" }
+          ],
+          "points": 20
+        },
+        {
+          "id": "q_geo_2",
+          "sectionId": "sec_geography",
+          "type": "ORDERING",
+          "text": "Order these continents from LARGEST to SMALLEST by surface area:",
+          "items": ["Europe", "Asia", "Africa", "North America"],
+          "correctOrder": ["Asia", "Africa", "North America", "Europe"],
+          "points": 15
+        }
+      ]
+    },
+    {
+      "id": "sec_challenge_star",
+      "title": "7. Challenge Star Quest 🌟",
+      "subject": "Challenge Star",
+      "description": "Bonus logic and brain teaser for extra XP!",
+      "isChallenge": true,
+      "questions": [
+        {
+          "id": "q_star_1",
+          "sectionId": "sec_challenge_star",
+          "type": "NUMBER_INPUT",
+          "text": "I am a three-digit number. My tens digit is 5 more than my units digit, and my hundreds digit is 8 less than my tens digit. If my units digit is 3, what number am I?",
+          "correctAnswer": 0,
+          "points": 25,
+          "explanation": "Units = 3. Tens = 3 + 5 = 8. Hundreds = 8 - 8 = 0. The number is 083 (or 83).",
+          "supportHint": "Units is 3 -> Tens = 3 + 5 -> Hundreds = Tens - 8."
+        }
+      ]
+    },
+    {
+      "id": "sec_super_challenge",
+      "title": "8. Super Challenge ⚡",
+      "subject": "Super Challenge",
+      "description": "Ultimate creative thinking & long text essay writing task.",
+      "isSuperChallenge": true,
+      "questions": [
+        {
+          "id": "q_super_1",
+          "sectionId": "sec_super_challenge",
+          "type": "LONG_TEXT",
+          "text": "Imagine a world where energy is harvested from rain. Describe how cities would be designed and how daily life would change for children in 3-4 sentences.",
+          "minWords": 25,
+          "placeholder": "Describe your futuristic rainy city...",
+          "promptGuidance": [
+            "How is rainwater collected?",
+            "What do buildings look like?",
+            "How do school days adapt to heavy downpours?"
+          ],
+          "points": 30
+        }
+      ]
+    }
+  ]
+}
