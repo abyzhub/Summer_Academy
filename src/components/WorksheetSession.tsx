@@ -13,7 +13,8 @@ import {
   VolumeX, 
   Sparkles,
   Trophy,
-  Star
+  Star,
+  BookOpen
 } from "lucide-react";
 import { 
   WorksheetSection, 
@@ -481,6 +482,19 @@ export function WorksheetSession({
       {error && (
         <div className="p-4 rounded-xl bg-destructive/10 text-destructive border border-destructive/20 text-xs font-bold text-center">
           {error}
+        </div>
+      )}
+
+      {/* Section / Question Reading Passage Card */}
+      {(activeSection.passage || (currentQuestion as unknown as { passage?: string })?.passage) && (
+        <div className="p-5 rounded-2xl border border-primary/30 bg-primary/5 space-y-2 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-primary uppercase tracking-wider">
+            <BookOpen className="h-4 w-4 text-primary" />
+            Reading Comprehension Passage
+          </div>
+          <p className="text-sm font-medium leading-relaxed text-foreground italic border-l-2 border-primary/40 pl-3.5 py-1">
+            &quot;{activeSection.passage || (currentQuestion as unknown as { passage?: string })?.passage}&quot;
+          </p>
         </div>
       )}
 
