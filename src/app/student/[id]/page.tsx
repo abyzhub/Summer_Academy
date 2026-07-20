@@ -5,6 +5,7 @@ import { getStudentById } from "@/repositories/student.repository";
 import { getWorksheetsByGrade } from "@/repositories/worksheet.repository";
 import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { LearningEngineCard } from "@/components/learning/LearningEngineCard";
+import { ResumeSessionBanner } from "@/components/worksheet/ResumeSessionBanner";
 import { 
   Award, 
   BookOpen, 
@@ -99,6 +100,9 @@ export default async function StudentDashboardPage({ params }: PageProps) {
           </div>
         </div>
       </div>
+
+      {/* Session Resumption Banner */}
+      <ResumeSessionBanner studentId={student.id} />
 
       {/* 2. Learning Engine Analytics & Recommendations */}
       <section>

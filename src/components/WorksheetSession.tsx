@@ -13,7 +13,7 @@ import {
   VolumeX, 
   Sparkles,
   Trophy,
-  BookOpen
+  Star
 } from "lucide-react";
 import { 
   WorksheetSection, 
@@ -25,7 +25,10 @@ import {
 import { SectionNavBar } from "@/components/worksheet/SectionNavBar";
 import { QuestionRenderer } from "@/components/worksheet/QuestionRenderer";
 import { TimerDisplay } from "@/components/worksheet/TimerDisplay";
-import { AutosaveIndicator, SaveStatus } from "@/components/worksheet/AutosaveIndicator";
+import { AutoSaveStatus, SaveState } from "@/components/autosave/AutoSaveStatus";
+import { MultiTabProtectionModal } from "@/components/autosave/MultiTabProtectionModal";
+import { BadgeUnlockModal } from "@/components/gamification/BadgeUnlockModal";
+import { triggerWorksheetConfetti } from "@/components/gamification/ConfettiEffect";
 
 interface WorksheetSessionProps {
   studentId: string;
@@ -62,7 +65,6 @@ export function WorksheetSession({
   sections: providedSections,
   questions: providedQuestions,
 }: WorksheetSessionProps) {
-  // Format section data: group questions by section if sections aren't passed
   const sections: WorksheetSection[] = React.useMemo(() => {
     if (providedSections && providedSections.length > 0) {
       return providedSections;
@@ -80,73 +82,116 @@ export function WorksheetSession({
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   const [activeQuestionIdx, setActiveQuestionIdx] = useState(0);
   const [answers, setAnswers] = useState<StudentAnswersMap>({});
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [lastSavedTime, setLastSavedTime] = useState<string | undefined>();
+  const [saveState, setSaveState] = useState<SaveState>("idle");
   const [elapsedTime, setElapsedTime] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<ResultData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
+  // Multi-tab protection state
+  const [isTabConflictOpen, setIsTabConflictOpen] = useState(false);
+
+  // Badge Unlock Modal state
+  const [showBadgeModal, setShowBadgeModal] = useState(false);
+
   const activeSection = sections[activeSectionIdx] || sections[0];
   const activeQuestions = activeSection?.questions || [];
   const currentQuestion = activeQuestions[activeQuestionIdx] || activeQuestions[0];
-
   const totalQuestionsAllSections = sections.reduce((acc, s) => acc + s.questions.length, 0);
 
-  // Restore saved draft from localStorage on initial render
+  const storageKey = `worksheet_draft_${studentId}_${worksheetId}`;
+
+  // Layer 1: Restore newest draft from LocalStorage
   useEffect(() => {
     try {
-      const storageKey = `worksheet_draft_${studentId}_${worksheetId}`;
       const savedDraft = localStorage.getItem(storageKey);
       if (savedDraft) {
         const parsed = JSON.parse(savedDraft);
         if (parsed.answers) {
           setAnswers(parsed.answers);
-          setSaveStatus("saved");
-          setLastSavedTime("Restored draft");
+          if (parsed.elapsedTime) setElapsedTime(parsed.elapsedTime);
+          setSaveState("saved");
         }
       }
     } catch {
-      // Ignore localStorage read error
+      // Ignore read errors
     }
-  }, [studentId, worksheetId]);
+  }, [storageKey]);
 
-  // Debounced Autosave function (saves to localStorage and sends draft POST to API)
+  // Multiple Tab Protection via BroadcastChannel API
+  useEffect(() => {
+    if (typeof window === "undefined" || !("BroadcastChannel" in window)) return;
+
+    const channelName = `worksheet_session_${worksheetId}_${studentId}`;
+    const channel = new BroadcastChannel(channelName);
+
+    // Announce tab presence
+    channel.postMessage({ type: "PING_SESSION" });
+
+    channel.onmessage = (event) => {
+      if (event.data?.type === "PING_SESSION") {
+        // Reply that another tab exists
+        channel.postMessage({ type: "SESSION_EXISTS" });
+      } else if (event.data?.type === "SESSION_EXISTS") {
+        // Show conflict modal
+        setIsTabConflictOpen(true);
+      }
+    };
+
+    return () => {
+      channel.close();
+    };
+  }, [worksheetId, studentId]);
+
+  // Layer 2: Debounced Server & Local Auto-Save
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const dirtyAnswersRef = useRef<StudentAnswersMap>({});
 
   const triggerAutosave = useCallback(
     (updatedAnswers: StudentAnswersMap) => {
-      setSaveStatus("saving");
+      setSaveState("saving");
+      dirtyAnswersRef.current = updatedAnswers;
 
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
 
       saveTimeoutRef.current = setTimeout(async () => {
         try {
-          // 1. Save locally
-          const storageKey = `worksheet_draft_${studentId}_${worksheetId}`;
+          // 1. Layer 1 Browser LocalStorage save
           localStorage.setItem(
             storageKey,
             JSON.stringify({ answers: updatedAnswers, elapsedTime, updatedAt: new Date().toISOString() })
           );
 
-          // 2. Post draft to backend API
+          // 2. Layer 2 Server background save
           await fetch(`/api/worksheets/${worksheetId}/draft`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ studentId, answers: updatedAnswers, elapsedTime }),
           });
 
-          const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          setLastSavedTime(timeStr);
-          setSaveStatus("saved");
+          setSaveState("saved");
         } catch {
-          setSaveStatus("error");
+          setSaveState("local");
         }
-      }, 500);
+      }, 1500); // 1.5s debounced
     },
-    [studentId, worksheetId, elapsedTime]
+    [studentId, worksheetId, elapsedTime, storageKey]
   );
+
+  // Layer 3: Browser Unload Protection (navigator.sendBeacon)
+  useEffect(() => {
+    const handleUnload = () => {
+      const payload = JSON.stringify({ studentId, answers: dirtyAnswersRef.current, elapsedTime });
+      const blob = new Blob([payload], { type: "application/json" });
+      navigator.sendBeacon(`/api/worksheets/${worksheetId}/draft`, blob);
+    };
+
+    window.addEventListener("beforeunload", handleUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleUnload);
+    };
+  }, [studentId, worksheetId, elapsedTime]);
 
   const handleAnswerChange = (qId: string, val: unknown) => {
     const updated = {
@@ -224,7 +269,6 @@ export function WorksheetSession({
     setIsSubmitting(true);
     setError(null);
 
-    // Collect all answers
     const allQuestions = sections.flatMap((s) => s.questions);
     const submissionPayload = allQuestions.map((q) => ({
       questionId: q.id,
@@ -249,12 +293,18 @@ export function WorksheetSession({
       const data = await res.json();
       setResult(data);
 
-      // Clear local storage draft upon success
+      // Clear draft upon successful submission
       try {
-        localStorage.removeItem(`worksheet_draft_${studentId}_${worksheetId}`);
+        localStorage.removeItem(storageKey);
       } catch {}
 
+      // Trigger Confetti fireworks & sounds!
+      triggerWorksheetConfetti();
       playSuccessSound();
+
+      if (data.badgesEarnedCount > 0) {
+        setShowBadgeModal(true);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "An error occurred";
       setError(msg);
@@ -263,7 +313,6 @@ export function WorksheetSession({
     }
   };
 
-  // Progress Calculations
   const totalAnsweredCount = sections.flatMap((s) => s.questions).filter((q) => {
     const val = answers[q.id];
     if (val === undefined || val === null || val === "") return false;
@@ -282,39 +331,47 @@ export function WorksheetSession({
     const levelUp = newLevel > prevLevel;
 
     return (
-      <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-lg space-y-8 animate-scale-up">
+      <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-lg space-y-8 animate-scale-up relative">
+        <BadgeUnlockModal
+          isOpen={showBadgeModal}
+          onClose={() => setShowBadgeModal(false)}
+          badgeName="Quest Master"
+          badgeDescription={`Completed ${worksheetTitle} with ${accuracy}% accuracy!`}
+          xpEarned={result.pointsEarned}
+        />
+
         <div className="text-center space-y-3">
           <div className="relative inline-flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-            <Trophy className="h-10 w-10 text-amber-500 animate-pulse" />
+            <Trophy className="h-10 w-10 text-amber-500 animate-bounce" />
             <Sparkles className="absolute -top-1 -right-1 h-5 w-5 text-amber-400 animate-spin" style={{ animationDuration: "4s" }} />
           </div>
 
-          <h2 className="text-3xl font-title font-extrabold tracking-tight">
-            Great Work, {studentName}!
+          <h2 className="text-3xl font-title font-black tracking-tight">
+            Awesome Work, {studentName}! 🎉
           </h2>
-          <p className="text-muted-foreground text-sm">
+          <p className="text-muted-foreground text-sm font-medium">
             You completed <span className="font-bold text-foreground">{worksheetTitle}</span>!
           </p>
         </div>
 
         {/* Results stats grid */}
-        <div className="grid grid-cols-3 gap-3 text-center">
+        <div className="grid grid-cols-3 gap-3 text-center font-bold">
           <div className="p-4 rounded-xl bg-secondary/50 border border-border">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Score</span>
+            <span className="text-[10px] text-muted-foreground uppercase block mb-1">Score</span>
             <span className="text-xl font-black">{result.score} / {result.totalQuestions}</span>
           </div>
           <div className="p-4 rounded-xl bg-secondary/50 border border-border">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Accuracy</span>
+            <span className="text-[10px] text-muted-foreground uppercase block mb-1">Accuracy</span>
             <span className="text-xl font-black text-emerald-500">{accuracy}%</span>
           </div>
-          <div className="p-4 rounded-xl bg-secondary/50 border border-border font-black text-primary">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">XP Earned</span>
-            <span className="text-xl">+{result.pointsEarned}</span>
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-500 font-black">
+            <span className="text-[10px] text-muted-foreground uppercase block mb-1">XP Earned</span>
+            <span className="text-xl">+{result.pointsEarned} XP</span>
           </div>
         </div>
 
         {levelUp && (
-          <div className="flex items-center gap-3 justify-center p-4 rounded-xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+          <div className="flex items-center gap-3 justify-center p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
             <Zap className="h-6 w-6 fill-amber-500" />
             <div className="text-left">
               <h4 className="text-sm font-extrabold">LEVEL UP!</h4>
@@ -323,28 +380,10 @@ export function WorksheetSession({
           </div>
         )}
 
-        {/* Section Score Breakdown */}
-        {result.sectionScores && result.sectionScores.length > 0 && (
-          <div className="space-y-3 border-t border-border pt-5">
-            <h3 className="text-sm font-extrabold flex items-center gap-2">
-              <BookOpen className="h-4 w-4 text-primary" />
-              Section Breakdown
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {result.sectionScores.map((ss) => (
-                <div key={ss.sectionId} className="flex items-center justify-between p-3 rounded-lg border border-border bg-secondary/20 text-xs font-bold">
-                  <span>{ss.title}</span>
-                  <span className="text-emerald-500 font-mono">{ss.score}/{ss.totalQuestions} ({ss.pointsEarned} pts)</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         <div className="flex items-center justify-center gap-4 pt-4 border-t border-border">
           <Link
             href={`/student/${studentId}`}
-            className="flex items-center gap-1.5 rounded-full bg-primary hover:bg-primary/95 text-primary-foreground py-2.5 px-6 text-sm font-bold shadow-md transition-all"
+            className="flex items-center gap-1.5 rounded-full bg-primary hover:bg-primary/95 text-primary-foreground py-3 px-8 text-sm font-black shadow-md transition-all active:scale-95"
           >
             <Home className="h-4 w-4" />
             Back to Student Dashboard
@@ -370,18 +409,27 @@ export function WorksheetSession({
   const isLastOverall = activeSectionIdx === sections.length - 1 && activeQuestionIdx === activeQuestions.length - 1;
 
   return (
-    <div className="rounded-2xl border border-border bg-card shadow-lg p-5 sm:p-8 space-y-6">
-      {/* Header bar: Title, Sound, Timer, Autosave Status */}
+    <div className="rounded-2xl border border-border bg-card shadow-lg p-5 sm:p-8 space-y-6 relative">
+      {/* Multi-Tab Conflict Modal */}
+      <MultiTabProtectionModal
+        isOpen={isTabConflictOpen}
+        onContinueHere={() => setIsTabConflictOpen(false)}
+        onReturnToTab={() => {
+          if (typeof window !== "undefined") window.close();
+        }}
+      />
+
+      {/* Header bar: Title, Sound, Timer, AutoSaveStatus */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
         <div>
-          <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
+          <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary bg-primary/10 px-2.5 py-0.5 rounded border border-primary/20">
             {worksheetSubject}
           </span>
           <h2 className="font-title font-extrabold text-xl mt-1">{worksheetTitle}</h2>
         </div>
 
         <div className="flex items-center gap-3 self-end sm:self-center">
-          <AutosaveIndicator status={saveStatus} lastSavedTime={lastSavedTime} />
+          <AutoSaveStatus state={saveState} />
           <TimerDisplay onTimeChange={setElapsedTime} />
 
           <button
@@ -395,7 +443,7 @@ export function WorksheetSession({
         </div>
       </div>
 
-      {/* 8-Section Navigation bar */}
+      {/* Section Navigation bar */}
       <SectionNavBar
         sections={sections}
         activeSectionIdx={activeSectionIdx}
@@ -405,6 +453,19 @@ export function WorksheetSession({
         }}
         answers={answers}
       />
+
+      {/* Challenge Star / Super Challenge Banner */}
+      {activeSection.isSuperChallenge ? (
+        <div className="p-3.5 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center gap-2 text-purple-600 dark:text-purple-400 font-extrabold text-xs">
+          <Sparkles className="h-4 w-4 text-purple-500" />
+          <span>SUPER CHALLENGE SECTION: Earn Double Bonus XP for completing!</span>
+        </div>
+      ) : activeSection.isChallenge ? (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-amber-600 dark:text-amber-400 font-extrabold text-xs">
+          <Star className="h-4 w-4 fill-amber-500" />
+          <span>CHALLENGE STAR SECTION: Earn Bonus XP Star Rewards!</span>
+        </div>
+      ) : null}
 
       {/* Overall Progress bar */}
       <div className="space-y-1.5">
@@ -423,19 +484,6 @@ export function WorksheetSession({
         </div>
       )}
 
-      {/* Section Passage Context (if Comprehension) */}
-      {activeSection.passage && (
-        <div className="p-5 rounded-xl border border-primary/20 bg-primary/5 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-primary uppercase tracking-wider">
-            <BookOpen className="h-4 w-4" />
-            Reading Passage
-          </div>
-          <p className="text-sm font-medium leading-relaxed text-foreground italic">
-            &quot;{activeSection.passage}&quot;
-          </p>
-        </div>
-      )}
-
       {/* Question Card */}
       {currentQuestion ? (
         <div className="space-y-6 pt-2">
@@ -449,7 +497,6 @@ export function WorksheetSession({
             </span>
           </div>
 
-          {/* Dynamic Question Renderer */}
           <QuestionRenderer
             question={currentQuestion}
             value={answers[currentQuestion.id]}
@@ -462,7 +509,7 @@ export function WorksheetSession({
         </div>
       )}
 
-      {/* Bottom controls & question switcher */}
+      {/* Bottom controls */}
       <div className="flex items-center justify-between border-t border-border/60 pt-5">
         <button
           type="button"
@@ -500,7 +547,7 @@ export function WorksheetSession({
           <button
             type="button"
             onClick={handleSubmit}
-            className="flex items-center gap-1.5 rounded-full bg-primary hover:bg-primary/95 text-primary-foreground py-2.5 px-6 text-sm font-black transition-all shadow-md"
+            className="flex items-center gap-1.5 rounded-full bg-primary hover:bg-primary/95 text-primary-foreground py-2.5 px-6 text-sm font-black transition-all shadow-md active:scale-95"
           >
             Submit Quest
             <CheckCircle2 className="h-4 w-4" />
