@@ -66,7 +66,8 @@ You MUST return a valid JSON object matching this schema:
           "id": "q_1",
           "sectionId": "sec_1",
           "type": "MULTIPLE_CHOICE | FILL_IN_BLANK | PARAGRAPH_ANSWER | MATCHING | ORDERING | NUMBER_INPUT | LONG_TEXT",
-          "text": "Question prompt",
+          "template": "Yesterday, the child [blank1] across the lake.",
+          "blanks": [{ "id": "blank1", "correctAnswer": "swam", "acceptableAnswers": ["swam"], "baseVerb": "swim", "hint": "past tense" }],
           "options": ["Choice A", "Choice B"],
           "points": 10
         }

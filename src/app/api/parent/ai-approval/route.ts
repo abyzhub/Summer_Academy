@@ -46,28 +46,67 @@ export async function POST(request: NextRequest) {
         data: { status: "APPROVED" },
       });
 
-      // 2. Publish as a standard Worksheet in DB so student can access it
-      const payload = JSON.parse(aiWorksheet.jsonDefinition);
+      // 2. Check if worksheet was already published to prevent primary key collision
+      const existingWs = await prisma.worksheet.findUnique({
+        where: { id: aiWorksheet.id },
+        include: { questions: true },
+      });
+
+      if (existingWs) {
+        return NextResponse.json({
+          success: true,
+          status: "APPROVED",
+          aiWorksheet: updatedAI,
+          publishedWorksheet: existingWs,
+        });
+      }
+
+      // 3. Parse definition and generate scoped unique IDs for questions
+      const payload = JSON.parse(aiWorksheet.jsonDefinition || "{}");
       const answerKeyMap = JSON.parse(aiWorksheet.answerKey || "{}");
       const allQuestions = (payload.sections || []).flatMap((sec: { questions?: unknown[] }) => sec.questions || []);
 
+      const formattedQuestions = (allQuestions as Array<{
+        id: string;
+        text?: string;
+        type?: string;
+        options?: string[];
+        pairs?: unknown[];
+        items?: string[];
+        correctAnswer?: unknown;
+        points?: number;
+      }>).map((q, idx) => {
+        // Build safe answer string
+        let ansVal = answerKeyMap[q.id] || q.correctAnswer || "";
+        if (typeof ansVal === "object" && ansVal !== null) {
+          ansVal = JSON.stringify(ansVal);
+        } else {
+          ansVal = String(ansVal);
+        }
+
+        return {
+          id: `${aiWorksheet.id}_q_${idx + 1}`, // Scoped unique ID preventing collisions
+          text: q.text || "Question",
+          type: q.type || "MULTIPLE_CHOICE",
+          options: JSON.stringify(q.options || q.pairs || q.items || []),
+          correctAnswer: ansVal,
+          points: q.points || 10,
+        };
+      });
+
       const publishedWs = await prisma.worksheet.create({
         data: {
-          id: aiWorksheet.id, // match ID so student route loads it seamlessly
+          id: aiWorksheet.id,
           title: aiWorksheet.title,
           description: aiWorksheet.description,
           gradeLevel: aiWorksheet.gradeLevel,
           subject: aiWorksheet.subject,
           questions: {
-            create: (allQuestions as Array<{ id: string; text: string; type: string; options?: string[]; pairs?: unknown[]; items?: string[]; correctAnswer?: string; points?: number }>).map((q) => ({
-              id: q.id,
-              text: q.text,
-              type: q.type,
-              options: JSON.stringify(q.options || q.pairs || q.items || []),
-              correctAnswer: String(answerKeyMap[q.id] || q.correctAnswer || ""),
-              points: q.points || 10,
-            })),
+            create: formattedQuestions,
           },
+        },
+        include: {
+          questions: true,
         },
       });
 

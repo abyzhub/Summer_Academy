@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { getStudents } from "@/repositories/student.repository";
+import { getWorksheets } from "@/repositories/worksheet.repository";
 import { 
   Sparkles, 
   Lock, 
@@ -13,7 +14,10 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const students = await getStudents();
+  const [students, allWorksheets] = await Promise.all([
+    getStudents(),
+    getWorksheets(),
+  ]);
 
   // Color mappings for UI highlights
   const colorMap = {
@@ -76,6 +80,11 @@ export default async function HomePage() {
           const level = Math.floor(student.totalXP / 100) + 1;
           const xpInLevel = student.totalXP % 100;
 
+          // Compute live pending active tasks count
+          const completedSet = new Set((student.attempts || []).map((a) => a.worksheetId));
+          const gradeWorksheets = allWorksheets.filter((w) => w.gradeLevel === student.grade);
+          const pendingCount = gradeWorksheets.filter((w) => !completedSet.has(w.id)).length;
+
           return (
             <Link
               key={student.id}
@@ -128,7 +137,7 @@ export default async function HomePage() {
                   </div>
                   <div className="flex items-center gap-1">
                     <BookOpen className="h-4 w-4 text-primary" />
-                    <span>{student.grade === "2nd Class" ? "2 Active Tasks" : "2 Active Tasks"}</span>
+                    <span>{pendingCount} Active {pendingCount === 1 ? "Task" : "Tasks"}</span>
                   </div>
                 </div>
               </div>

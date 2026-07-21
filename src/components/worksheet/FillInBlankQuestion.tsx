@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { FillInBlankQuestion as FillInBlankType } from "@/types/worksheet.types";
+import { FillInBlankQuestion as FillInBlankType, BlankItem } from "@/types/worksheet.types";
 import { HelpCircle } from "lucide-react";
 
 interface Props {
@@ -19,9 +19,16 @@ export function FillInBlankQuestion({ question, value = {}, onChange, disabled }
     });
   };
 
+  // Build a lookup map for blanks
+  const blanksMap = new Map<string, BlankItem>();
+  if (Array.isArray(question.blanks)) {
+    question.blanks.forEach((b) => blanksMap.set(b.id, b));
+  }
+
   // Render template with inline inputs
   const renderTemplateParts = () => {
-    const parts = question.template.split(/(\[blank\d*\])/g);
+    const templateText = question.template || "[blank1]";
+    const parts = templateText.split(/(\[blank\d*\])/g);
 
     return (
       <div className="leading-loose text-base font-semibold text-foreground flex flex-wrap items-center gap-2">
@@ -30,17 +37,26 @@ export function FillInBlankQuestion({ question, value = {}, onChange, disabled }
           if (match) {
             const blankId = match[1];
             const blankValue = value[blankId] || "";
+            const blankObj = blanksMap.get(blankId);
+            const baseVerb = blankObj?.baseVerb && blankObj.baseVerb !== "unknown" ? blankObj.baseVerb : null;
+            const hint = blankObj?.hint && blankObj.hint !== "unknown" ? blankObj.hint : null;
 
             return (
-              <input
-                key={`${blankId}-${index}`}
-                type="text"
-                disabled={disabled}
-                value={blankValue}
-                onChange={(e) => handleBlankChange(blankId, e.target.value)}
-                placeholder="type answer..."
-                className="px-3 py-1.5 rounded-lg border-2 border-primary/40 focus:border-primary bg-card text-foreground font-bold text-sm outline-none transition-all shadow-inner min-w-[130px] max-w-[200px]"
-              />
+              <div key={`${blankId}-${index}`} className="inline-flex items-center gap-1.5 my-1">
+                <input
+                  type="text"
+                  disabled={disabled}
+                  value={blankValue}
+                  onChange={(e) => handleBlankChange(blankId, e.target.value)}
+                  placeholder="type answer..."
+                  className="px-3 py-1.5 rounded-lg border-2 border-primary/40 focus:border-primary bg-card text-foreground font-bold text-sm outline-none transition-all shadow-inner min-w-[130px] max-w-[200px]"
+                />
+                {(baseVerb || hint) && (
+                  <span className="px-2.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-xs font-extrabold shadow-xs">
+                    {baseVerb ? `(verb: ${baseVerb})` : `(${hint})`}
+                  </span>
+                )}
+              </div>
             );
           }
           return <span key={index}>{part}</span>;

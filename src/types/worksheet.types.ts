@@ -27,6 +27,8 @@ export interface BlankItem {
   id: string;
   correctAnswer: string;
   acceptableAnswers?: string[];
+  baseVerb?: string; // e.g. "swim", "run"
+  hint?: string;     // e.g. "past tense"
 }
 
 export interface BaseQuestion {
