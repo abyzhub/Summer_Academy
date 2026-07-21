@@ -48,6 +48,13 @@ export async function getStudentById(id: string) {
   });
 }
 
+export async function updateStudentName(studentId: string, name: string) {
+  return prisma.student.update({
+    where: { id: studentId },
+    data: { name },
+  });
+}
+
 export async function updateStudentXP(studentId: string, amount: number, description: string) {
   return prisma.$transaction(async (tx) => {
     const student = await tx.student.findUnique({

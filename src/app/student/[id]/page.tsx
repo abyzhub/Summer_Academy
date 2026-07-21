@@ -6,16 +6,15 @@ import { getWorksheetsByGrade } from "@/repositories/worksheet.repository";
 import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { LearningEngineCard } from "@/components/learning/LearningEngineCard";
 import { ResumeSessionBanner } from "@/components/worksheet/ResumeSessionBanner";
+import { StudentProfileHeader } from "@/components/student/StudentProfileHeader";
 import { 
   Award, 
   BookOpen, 
   CheckCircle2, 
   Clock, 
   HelpCircle, 
-  Sparkles, 
   TrendingUp, 
-  Zap,
-  Flame
+  Zap
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -37,69 +36,18 @@ export default async function StudentDashboardPage({ params }: PageProps) {
 
   // Fetch worksheets matched to this student's grade level
   const worksheets = await getWorksheetsByGrade(student.grade);
-
-  // Level Math
-  const XP_PER_LEVEL = 100;
-  const currentXP = student.totalXP;
-  const level = Math.floor(currentXP / XP_PER_LEVEL) + 1;
-  const xpInLevel = currentXP % XP_PER_LEVEL;
-  const progressPercent = Math.min(100, Math.floor((xpInLevel / XP_PER_LEVEL) * 100));
-  const xpNeeded = XP_PER_LEVEL - xpInLevel;
-
   const unlockedBadges = student.badges;
 
   return (
     <div className="space-y-8 pb-12 animate-fade-in">
-      {/* 1. Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm">
-        {/* Ambient background decoration */}
-        <div className="absolute top-0 right-0 -mt-6 -mr-6 h-36 w-36 rounded-full bg-primary/5 blur-3xl" />
-        
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground font-title text-3xl font-black shadow-lg shadow-primary/20">
-              {student.name[0]}
-            </div>
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
-                  <Sparkles className="h-3 w-3" />
-                  {student.grade}
-                </span>
-                {student.currentStreak > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
-                    <Flame className="h-3 w-3 fill-orange-500" />
-                    {student.currentStreak} Day Streak!
-                  </span>
-                )}
-              </div>
-              <h1 className="text-3xl font-title font-extrabold tracking-tight">
-                Hi, {student.name}!
-              </h1>
-            </div>
-          </div>
-
-          {/* Level Progress Indicator */}
-          <div className="flex-1 max-w-md w-full space-y-2 md:border-l md:border-border/80 md:pl-8">
-            <div className="flex items-center justify-between font-bold text-xs">
-              <span className="flex items-center gap-1 text-primary">
-                <Zap className="h-4 w-4 fill-primary" />
-                Level {level}
-              </span>
-              <span className="text-muted-foreground">{xpInLevel} / {XP_PER_LEVEL} XP</span>
-            </div>
-            <div className="h-3 w-full rounded-full bg-secondary overflow-hidden border border-border/50">
-              <div 
-                className="h-full rounded-full bg-primary transition-all duration-700 ease-out"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-            <p className="text-[11px] text-muted-foreground font-bold">
-              🚀 Earn {xpNeeded} more XP to reach Level {level + 1}!
-            </p>
-          </div>
-        </div>
-      </div>
+      {/* 1. Header Banner with Nickname Editing */}
+      <StudentProfileHeader
+        studentId={student.id}
+        initialName={student.name}
+        grade={student.grade}
+        currentStreak={student.currentStreak}
+        totalXP={student.totalXP}
+      />
 
       {/* Session Resumption Banner */}
       <ResumeSessionBanner studentId={student.id} />
