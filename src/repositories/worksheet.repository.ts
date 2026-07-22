@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getWorksheetDefinitionById, evaluateWorksheetAttempt } from "@/lib/worksheet-loader";
 import { classifyQuestionDomains } from "@/lib/learning-engine";
 import { updateDomainAnalyticsForAttempt } from "@/repositories/analytics.repository";
+import { normalizeSection } from "@/lib/worksheet-normalizer";
 
 export async function getWorksheets() {
   return prisma.worksheet.findMany({
@@ -28,20 +29,54 @@ export async function getWorksheetsByGrade(gradeLevel: string) {
 }
 
 export async function getWorksheetById(id: string) {
-  // First check if a JSON definition exists
+  // 1. First check if a static JSON definition exists
   const jsonWs = getWorksheetDefinitionById(id);
   if (jsonWs) {
+    const normalizedSections = jsonWs.sections.map((s) => normalizeSection(s));
     return {
       id: jsonWs.id,
       title: jsonWs.title,
       description: jsonWs.description,
       gradeLevel: jsonWs.gradeLevel,
       subject: jsonWs.subject,
-      sections: jsonWs.sections,
-      questions: jsonWs.sections.flatMap((s) => s.questions),
+      sections: normalizedSections,
+      questions: normalizedSections.flatMap((s) => s.questions),
     };
   }
 
+  // 2. Check if an AIWorksheet exists in DB
+  const aiWs = await prisma.aIWorksheet.findUnique({
+    where: { id },
+  });
+
+  if (aiWs && aiWs.jsonDefinition) {
+    try {
+      const payload = JSON.parse(aiWs.jsonDefinition);
+      let answerKeyMap: Record<string, any> = {};
+      if (aiWs.answerKey) {
+        try { answerKeyMap = JSON.parse(aiWs.answerKey); } catch {}
+      } else if (payload.answerKey) {
+        answerKeyMap = payload.answerKey;
+      }
+
+      if (payload.sections && Array.isArray(payload.sections)) {
+        const normalizedSections = payload.sections.map((s: any) => normalizeSection(s, answerKeyMap));
+        return {
+          id: aiWs.id,
+          title: aiWs.title || payload.title,
+          description: aiWs.description || payload.description,
+          gradeLevel: aiWs.gradeLevel || payload.gradeLevel,
+          subject: aiWs.subject || payload.subject,
+          sections: normalizedSections,
+          questions: normalizedSections.flatMap((s: { questions?: unknown[] }) => s.questions || []),
+        };
+      }
+    } catch (e) {
+      console.error("Failed to parse AIWorksheet jsonDefinition in getWorksheetById", e);
+    }
+  }
+
+  // 3. Fallback to standard Worksheet table
   return prisma.worksheet.findUnique({
     where: { id },
     include: {
@@ -61,7 +96,44 @@ export async function submitWorksheetAttempt(
     answersMap[sa.questionId] = sa.value;
   });
 
-  const jsonWs = getWorksheetDefinitionById(worksheetId);
+  let jsonWs = getWorksheetDefinitionById(worksheetId);
+  if (jsonWs) {
+    jsonWs = {
+      ...jsonWs,
+      sections: jsonWs.sections.map((s) => normalizeSection(s)),
+    };
+  }
+
+  if (!jsonWs) {
+    const aiWs = await prisma.aIWorksheet.findUnique({
+      where: { id: worksheetId },
+    });
+    if (aiWs && aiWs.jsonDefinition) {
+      try {
+        const payload = JSON.parse(aiWs.jsonDefinition);
+        let answerKeyMap: Record<string, any> = {};
+        if (aiWs.answerKey) {
+          try { answerKeyMap = JSON.parse(aiWs.answerKey); } catch {}
+        } else if (payload.answerKey) {
+          answerKeyMap = payload.answerKey;
+        }
+
+        if (payload.sections && Array.isArray(payload.sections)) {
+          const normalizedSections = payload.sections.map((s: any) => normalizeSection(s, answerKeyMap));
+          jsonWs = {
+            id: aiWs.id,
+            title: aiWs.title || payload.title,
+            description: aiWs.description || payload.description,
+            gradeLevel: aiWs.gradeLevel || payload.gradeLevel,
+            subject: aiWs.subject || payload.subject,
+            sections: normalizedSections,
+          } as import("@/types/worksheet.types").WorksheetDefinition;
+        }
+      } catch (e) {
+        console.error("Failed to parse AIWorksheet jsonDefinition in submitWorksheetAttempt", e);
+      }
+    }
+  }
 
   if (jsonWs) {
     // Grade JSON multi-section worksheet definition
@@ -103,6 +175,7 @@ export async function submitWorksheetAttempt(
           score: evalResult.totalScore,
           totalQuestions: evalResult.totalQuestions,
           elapsedTime,
+          answersJson: JSON.stringify(submittedAnswers),
         },
       });
 

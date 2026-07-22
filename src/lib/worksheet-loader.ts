@@ -103,15 +103,38 @@ export function isQuestionAnswerCorrect(q: QuestionDefinition, answer: unknown):
   switch (q.type) {
     case "MULTIPLE_CHOICE": {
       const val = typeof answer === "string" ? answer.trim().toLowerCase() : "";
-      return val === q.correctAnswer.trim().toLowerCase();
+      const qAny = q as any;
+      const rawTarget = String(q.correctAnswer || (qAny.blanks && qAny.blanks[0]?.correctAnswer) || "").trim().toLowerCase();
+      if (!val || !rawTarget) return false;
+
+      // 1. Direct match
+      if (val === rawTarget) return true;
+
+      // 2. Option letter prefix match (e.g. target is "b", student selected "b) definitely" or vice-versa)
+      const valLetter = val.replace(/[\s\)\.:].*/, "").trim();
+      const targetLetter = rawTarget.replace(/[\s\)\.:].*/, "").trim();
+
+      if (valLetter === targetLetter && valLetter.length === 1 && /^[a-d]$/.test(valLetter)) {
+        return true;
+      }
+
+      // 3. Choice text inclusion (e.g. option is "B) Definitely" and target is "definitely")
+      if (val.includes(rawTarget) || rawTarget.includes(val)) return true;
+
+      return false;
     }
 
     case "FILL_IN_BLANK": {
       if (typeof answer !== "object" || answer === null) return false;
       const ansObj = answer as Record<string, string>;
-      for (const blank of q.blanks) {
+      const blanks = q.blanks || [];
+      if (blanks.length === 0) return false;
+
+      for (const blank of blanks) {
         const val = (ansObj[blank.id] || "").trim().toLowerCase();
-        const validOptions = [blank.correctAnswer, ...(blank.acceptableAnswers || [])].map((s) => s.trim().toLowerCase());
+        const validOptions = [blank.correctAnswer || "", ...(blank.acceptableAnswers || [])]
+          .map((s) => String(s || "").trim().toLowerCase())
+          .filter(Boolean);
         if (!validOptions.includes(val)) {
           return false;
         }
@@ -132,9 +155,13 @@ export function isQuestionAnswerCorrect(q: QuestionDefinition, answer: unknown):
     case "MATCHING": {
       if (typeof answer !== "object" || answer === null) return false;
       const ansObj = answer as Record<string, string>;
-      for (const pair of q.pairs) {
+      const pairs = q.pairs || [];
+      if (pairs.length === 0) return false;
+
+      for (const pair of pairs) {
         const selectedRight = (ansObj[pair.id] || "").trim().toLowerCase();
-        if (selectedRight !== pair.right.trim().toLowerCase()) {
+        const expectedRight = String(pair.right || "").trim().toLowerCase();
+        if (selectedRight !== expectedRight) {
           return false;
         }
       }
@@ -143,13 +170,14 @@ export function isQuestionAnswerCorrect(q: QuestionDefinition, answer: unknown):
 
     case "ORDERING": {
       if (!Array.isArray(answer)) return false;
-      if (answer.length !== q.correctOrder.length) return false;
-      return answer.every((val, idx) => String(val).trim().toLowerCase() === q.correctOrder[idx].trim().toLowerCase());
+      const correctOrder = q.correctOrder || [];
+      if (answer.length === 0 || answer.length !== correctOrder.length) return false;
+      return answer.every((val, idx) => String(val || "").trim().toLowerCase() === String(correctOrder[idx] || "").trim().toLowerCase());
     }
 
     case "NUMBER_INPUT": {
-      const numVal = parseFloat(String(answer).trim());
-      const targetNum = parseFloat(String(q.correctAnswer).trim());
+      const numVal = parseFloat(String(answer || "").trim());
+      const targetNum = parseFloat(String(q.correctAnswer || 0).trim());
       if (isNaN(numVal) || isNaN(targetNum)) return false;
       const tol = q.tolerance || 0.01;
       return Math.abs(numVal - targetNum) <= tol;

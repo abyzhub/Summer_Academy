@@ -29,8 +29,9 @@ export async function callOpenAIAndLog({
 
   if (openai) {
     try {
+      const selectedModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: selectedModel,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -59,7 +60,7 @@ export async function callOpenAIAndLog({
       prompt: fullPromptLog,
       response: responseText,
       tokensUsed,
-      model: openai ? "gpt-4o-mini" : "mock-runner",
+      model: openai ? (process.env.OPENAI_MODEL || "gpt-4o-mini") : "mock-runner",
     },
   });
 

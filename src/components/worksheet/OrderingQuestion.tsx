@@ -12,14 +12,32 @@ interface Props {
 }
 
 export function OrderingQuestion({ question, value = [], onChange, disabled }: Props) {
-  // Initialize current order with value or question.items
-  const items = value && value.length > 0 ? value : question.items;
+  const qItems = question.items || [];
+
+  const initialShuffledItems = React.useMemo(() => {
+    if (!qItems || qItems.length <= 1) return qItems;
+
+    const copy = [...qItems];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+
+    if (copy.every((it, idx) => it === qItems[idx])) {
+      copy.push(copy.shift()!);
+    }
+
+    return copy;
+  }, [question.id, qItems]);
+
+  // Initialize current order with value or initialShuffledItems
+  const items = value && value.length > 0 ? value : initialShuffledItems;
 
   useEffect(() => {
-    if ((!value || value.length === 0) && question.items.length > 0) {
-      onChange(question.items);
+    if ((!value || value.length === 0) && initialShuffledItems.length > 0) {
+      onChange(initialShuffledItems);
     }
-  }, [value, question.items, onChange]);
+  }, [value, initialShuffledItems, onChange]);
 
   const moveItem = (index: number, direction: "up" | "down") => {
     const newItems = [...items];

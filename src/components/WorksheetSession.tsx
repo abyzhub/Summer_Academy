@@ -14,7 +14,8 @@ import {
   Sparkles,
   Trophy,
   Star,
-  BookOpen
+  BookOpen,
+  X
 } from "lucide-react";
 import { 
   WorksheetSection, 
@@ -30,6 +31,7 @@ import { AutoSaveStatus, SaveState } from "@/components/autosave/AutoSaveStatus"
 import { MultiTabProtectionModal } from "@/components/autosave/MultiTabProtectionModal";
 import { BadgeUnlockModal } from "@/components/gamification/BadgeUnlockModal";
 import { triggerWorksheetConfetti } from "@/components/gamification/ConfettiEffect";
+import { normalizeQuestionText, isInstructionText } from "@/lib/worksheet-normalizer";
 
 interface WorksheetSessionProps {
   studentId: string;
@@ -39,6 +41,8 @@ interface WorksheetSessionProps {
   worksheetSubject: string;
   sections?: WorksheetSection[];
   questions?: QuestionDefinition[] | unknown[];
+  initialResult?: ResultData | null;
+  initialAnswers?: StudentAnswersMap;
 }
 
 interface ResultData {
@@ -65,6 +69,8 @@ export function WorksheetSession({
   worksheetSubject,
   sections: providedSections,
   questions: providedQuestions,
+  initialResult = null,
+  initialAnswers,
 }: WorksheetSessionProps) {
   const sections: WorksheetSection[] = React.useMemo(() => {
     if (providedSections && providedSections.length > 0) {
@@ -82,13 +88,14 @@ export function WorksheetSession({
 
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   const [activeQuestionIdx, setActiveQuestionIdx] = useState(0);
-  const [answers, setAnswers] = useState<StudentAnswersMap>({});
+  const [answers, setAnswers] = useState<StudentAnswersMap>(initialAnswers || {});
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [elapsedTime, setElapsedTime] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [result, setResult] = useState<ResultData | null>(null);
+  const [result, setResult] = useState<ResultData | null>(initialResult || null);
   const [error, setError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [reviewFilter, setReviewFilter] = useState<"all" | "mistakes" | "correct">("all");
 
   // Multi-tab protection state
   const [isTabConflictOpen, setIsTabConflictOpen] = useState(false);
@@ -100,6 +107,7 @@ export function WorksheetSession({
   const activeQuestions = activeSection?.questions || [];
   const currentQuestion = activeQuestions[activeQuestionIdx] || activeQuestions[0];
   const totalQuestionsAllSections = sections.reduce((acc, s) => acc + s.questions.length, 0);
+  const globalQuestionIdx = sections.slice(0, activeSectionIdx).reduce((acc, s) => acc + s.questions.length, 0) + activeQuestionIdx + 1;
 
   const storageKey = `worksheet_draft_${studentId}_${worksheetId}`;
 
@@ -381,7 +389,190 @@ export function WorksheetSession({
           </div>
         )}
 
-        <div className="flex items-center justify-center gap-4 pt-4 border-t border-border">
+        {/* Quest Review & Detailed Mistakes Breakdown */}
+        <div className="space-y-5 pt-4 border-t border-border/80">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-title font-extrabold tracking-tight flex items-center gap-2">
+                <BookOpen className="h-5 w-5 text-primary" />
+                Quest Review & Feedback
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Review your answers, see correct solutions, and learn from feedback.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 self-start sm:self-auto bg-secondary p-1 rounded-xl border border-border/60 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setReviewFilter("all")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  reviewFilter === "all" ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                All ({result.totalQuestions})
+              </button>
+              <button
+                type="button"
+                onClick={() => setReviewFilter("mistakes")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  reviewFilter === "mistakes" ? "bg-destructive text-destructive-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Mistakes ({result.totalQuestions - result.score})
+              </button>
+              <button
+                type="button"
+                onClick={() => setReviewFilter("correct")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  reviewFilter === "correct" ? "bg-emerald-500 text-slate-950 font-extrabold shadow-xs" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Correct ({result.score})
+              </button>
+            </div>
+          </div>
+
+          {/* List of Questions with Detailed Results */}
+          <div className="space-y-4">
+            {(() => {
+              let globalReviewIdx = 0;
+              const allFlattenedQuestions = sections.flatMap((sec) =>
+                sec.questions.map((q) => ({ ...q, sectionTitle: sec.title, sectionSubject: sec.subject }))
+              );
+
+              const filtered = allFlattenedQuestions.filter((q) => {
+                const qRes = result.questionResults?.[q.id];
+                const isCorrect = qRes?.isCorrect || false;
+                if (reviewFilter === "mistakes") return !isCorrect;
+                if (reviewFilter === "correct") return isCorrect;
+                return true;
+              });
+
+              if (filtered.length === 0) {
+                return (
+                  <div className="p-6 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground font-medium">
+                    {reviewFilter === "mistakes" ? "🎉 Perfect score! No mistakes to show!" : "No questions match the selected filter."}
+                  </div>
+                );
+              }
+
+              return filtered.map((q) => {
+                const qRes = result.questionResults?.[q.id];
+                const isCorrect = qRes?.isCorrect || false;
+                const feedback = qRes?.feedback;
+                const userAns = answers[q.id];
+
+                // Helper to format user answer string
+                const formatAnswerVal = (val: unknown): string => {
+                  if (val === undefined || val === null || val === "") return "(No answer submitted)";
+                  if (typeof val === "object") return JSON.stringify(val, null, 1);
+                  return String(val);
+                };
+
+                // Helper to format target correct answer
+                const formatCorrectVal = (qObj: any): string => {
+                  if (qObj.correctAnswer) return String(qObj.correctAnswer);
+                  if (qObj.blanks && Array.isArray(qObj.blanks)) {
+                    return qObj.blanks.map((b: any) => `${b.id}: ${b.correctAnswer}`).join(", ");
+                  }
+                  if (qObj.pairs && Array.isArray(qObj.pairs)) {
+                    return qObj.pairs.map((p: any) => `${p.left} ➔ ${p.right}`).join("; ");
+                  }
+                  return "See solution explanation below.";
+                };
+
+                const findQIdx = allFlattenedQuestions.findIndex((item) => item.id === q.id) + 1;
+
+                return (
+                  <div
+                    key={q.id}
+                    className={`p-5 rounded-2xl border transition-all space-y-3 ${
+                      isCorrect
+                        ? "border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-500/10"
+                        : "border-destructive/40 bg-destructive/5 dark:bg-destructive/10"
+                    }`}
+                  >
+                    {/* Top status bar */}
+                    <div className="flex items-start justify-between gap-3 border-b border-border/40 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-extrabold uppercase text-muted-foreground bg-secondary px-2 py-0.5 rounded">
+                          {q.sectionSubject || "General"}
+                        </span>
+                        <span className="text-xs font-bold text-foreground">Q{findQIdx}. {q.text}</span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isCorrect ? (
+                          <span className="flex items-center gap-1 text-xs font-extrabold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-3 py-1 rounded-full border border-emerald-500/30">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                            Correct (+{qRes?.pointsEarned || q.points} pts)
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-xs font-extrabold text-destructive bg-destructive/15 px-3 py-1 rounded-full border border-destructive/30">
+                            <X className="h-3.5 w-3.5 text-destructive" />
+                            Needs Review (0 pts)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Submission comparison box */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                      <div className="p-3 rounded-xl bg-card border border-border/80 space-y-1">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground block">Your Submission:</span>
+                        <span className={`font-mono font-bold ${isCorrect ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>
+                          {formatAnswerVal(userAns)}
+                        </span>
+                      </div>
+
+                      {!isCorrect && (
+                        <div className="p-3 rounded-xl bg-card border border-emerald-500/30 space-y-1">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block">Correct Solution:</span>
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            {formatCorrectVal(q)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* AI Explanation / Feedback */}
+                    {feedback && (
+                      <div className="p-3.5 rounded-xl bg-card/80 border border-primary/20 space-y-1 text-xs">
+                        <span className="font-extrabold text-primary flex items-center gap-1 text-[11px]">
+                          <Sparkles className="h-3.5 w-3.5 text-primary" />
+                          Explanation & Solution Guidance:
+                        </span>
+                        <p className="text-foreground/90 font-medium leading-relaxed">
+                          {feedback}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-4 pt-4 border-t border-border">
+          <button
+            type="button"
+            onClick={() => {
+              setResult(null);
+              setAnswers({});
+              try {
+                localStorage.removeItem(storageKey);
+              } catch {}
+              setActiveSectionIdx(0);
+              setActiveQuestionIdx(0);
+            }}
+            className="flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary py-3 px-6 text-sm font-black transition-all active:scale-95"
+          >
+            <RefreshCw className="h-4 w-4 text-primary" />
+            Retake Quest
+          </button>
+
           <Link
             href={`/student/${studentId}`}
             className="flex items-center gap-1.5 rounded-full bg-primary hover:bg-primary/95 text-primary-foreground py-3 px-8 text-sm font-black shadow-md transition-all active:scale-95"
@@ -485,26 +676,43 @@ export function WorksheetSession({
         </div>
       )}
 
-      {/* Section / Question Reading Passage Card */}
-      {(activeSection.passage || (currentQuestion as unknown as { passage?: string })?.passage) && (
-        <div className="p-5 rounded-2xl border border-primary/30 bg-primary/5 space-y-2 shadow-xs">
-          <div className="flex items-center gap-2 text-xs font-extrabold text-primary uppercase tracking-wider">
-            <BookOpen className="h-4 w-4 text-primary" />
-            Reading Comprehension Passage
-          </div>
-          <p className="text-sm font-medium leading-relaxed text-foreground italic border-l-2 border-primary/40 pl-3.5 py-1">
-            &quot;{activeSection.passage || (currentQuestion as unknown as { passage?: string })?.passage}&quot;
-          </p>
-        </div>
-      )}
+      {/* Section Instructions Banner (if passage is generic section instructions) */}
+      {(() => {
+        const rawPassage = activeSection.passage || (currentQuestion as unknown as { passage?: string })?.passage;
+        const sectionInstructions = (activeSection as unknown as { instructions?: string }).instructions || (rawPassage && isInstructionText(rawPassage) ? rawPassage : null);
+        const readingPassage = rawPassage && !isInstructionText(rawPassage) ? rawPassage : null;
+
+        return (
+          <>
+            {sectionInstructions && (
+              <div className="p-3.5 rounded-xl bg-secondary/60 border border-border/80 text-xs font-bold text-muted-foreground flex items-center gap-2 shadow-2xs">
+                <BookOpen className="h-4 w-4 text-primary shrink-0" />
+                <span>{sectionInstructions}</span>
+              </div>
+            )}
+
+            {readingPassage && (
+              <div className="p-5 rounded-2xl border border-primary/30 bg-primary/5 space-y-2 shadow-xs">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-primary uppercase tracking-wider">
+                  <BookOpen className="h-4 w-4 text-primary" />
+                  Reading Comprehension Passage
+                </div>
+                <p className="text-sm font-medium leading-relaxed text-foreground italic border-l-2 border-primary/40 pl-3.5 py-1">
+                  &quot;{readingPassage}&quot;
+                </p>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* Question Card */}
       {currentQuestion ? (
         <div className="space-y-6 pt-2">
           <div className="flex items-start justify-between gap-4">
             <h3 className="text-lg sm:text-xl font-title font-extrabold text-foreground leading-snug">
-              <span className="text-primary mr-2">Q{activeQuestionIdx + 1}.</span>
-              {currentQuestion.text}
+              <span className="text-primary mr-2">Q{globalQuestionIdx}.</span>
+              {normalizeQuestionText(currentQuestion)}
             </h3>
             <span className="text-xs font-extrabold text-amber-500 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20 shrink-0">
               {currentQuestion.points} pts

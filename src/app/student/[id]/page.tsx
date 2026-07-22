@@ -109,18 +109,39 @@ export default async function StudentDashboardPage({ params }: PageProps) {
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between mt-5 pt-3 border-t border-border/50 text-[11px] font-bold">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mt-5 pt-3 border-t border-border/50 text-[11px] font-bold">
                       <span className="text-muted-foreground flex items-center gap-1">
                         <HelpCircle className="h-3.5 w-3.5" />
                         {ws.questions.length} Questions
                       </span>
-                      <Link
-                        href={`/student/${student.id}/worksheet/${ws.id}`}
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        Start Quest
-                        <Zap className="h-3.5 w-3.5 fill-primary" />
-                      </Link>
+
+                      <div className="flex items-center gap-2">
+                        {timesCompleted > 0 ? (
+                          <>
+                            <Link
+                              href={`/student/${student.id}/worksheet/${ws.id}?mode=review`}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+                            >
+                              Review Mistakes
+                            </Link>
+                            <Link
+                              href={`/student/${student.id}/worksheet/${ws.id}?mode=retake`}
+                              className="inline-flex items-center gap-1 text-primary hover:underline"
+                            >
+                              Retake
+                              <Zap className="h-3.5 w-3.5 fill-primary" />
+                            </Link>
+                          </>
+                        ) : (
+                          <Link
+                            href={`/student/${student.id}/worksheet/${ws.id}`}
+                            className="inline-flex items-center gap-1 text-primary hover:underline"
+                          >
+                            Start Quest
+                            <Zap className="h-3.5 w-3.5 fill-primary" />
+                          </Link>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -152,9 +173,13 @@ export default async function StudentDashboardPage({ params }: PageProps) {
                     const accuracy = Math.round((attempt.score / attempt.totalQuestions) * 100);
                     
                     return (
-                      <div key={attempt.id} className="flex items-center justify-between p-4 text-xs font-bold hover:bg-muted/20 transition-all">
+                      <Link
+                        key={attempt.id}
+                        href={`/student/${student.id}/worksheet/${attempt.worksheetId}?mode=review`}
+                        className="flex items-center justify-between p-4 text-xs font-bold hover:bg-muted/30 transition-all group"
+                      >
                         <div className="space-y-1">
-                          <span className="font-title font-bold text-foreground text-sm block">
+                          <span className="font-title font-bold text-foreground text-sm block group-hover:text-primary transition-colors">
                             {attempt.worksheet.title}
                           </span>
                           <span className="text-[10px] text-muted-foreground font-normal flex items-center gap-1">
@@ -171,12 +196,18 @@ export default async function StudentDashboardPage({ params }: PageProps) {
                               {accuracy}% Accuracy
                             </span>
                           </div>
-                          <div className="h-8 w-12 rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex flex-col items-center justify-center shrink-0">
-                            <span className="text-[10px] leading-none font-black">XP</span>
-                            <span className="text-xs font-black">+{attempt.score * 10}</span>
+
+                          <div className="flex items-center gap-2">
+                            <div className="h-8 w-12 rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex flex-col items-center justify-center shrink-0">
+                              <span className="text-[10px] leading-none font-black">XP</span>
+                              <span className="text-xs font-black">+{attempt.score * 10}</span>
+                            </div>
+                            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-extrabold text-primary bg-primary/10 px-2.5 py-1.5 rounded-lg border border-primary/20 group-hover:bg-primary group-hover:text-primary-foreground transition-all">
+                              Review Feedback
+                            </span>
                           </div>
                         </div>
-                      </div>
+                      </Link>
                     );
                   })}
                 </div>

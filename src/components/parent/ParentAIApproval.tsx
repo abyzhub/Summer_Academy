@@ -13,6 +13,8 @@ import {
   Eye
 } from "lucide-react";
 
+import { normalizeSection } from "@/lib/worksheet-normalizer";
+
 export interface AIWorksheetItem {
   id: string;
   studentId: string;
@@ -38,7 +40,7 @@ export function ParentAIApproval({ students }: Props) {
   const [aiWorksheets, setAiWorksheets] = useState<AIWorksheetItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [generatingForStudentId, setGeneratingForStudentId] = useState<string | null>(null);
-  const [activePreviewTabMap, setActivePreviewTabMap] = useState<Record<string, "html" | "answerKey" | "rubric" | "explanation">>({});
+  const [activePreviewTabMap, setActivePreviewTabMap] = useState<Record<string, "questions" | "html" | "answerKey" | "rubric" | "explanation">>({});
   const [actionMessage, setActionMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const fetchAIWorksheets = async () => {
@@ -175,10 +177,22 @@ export function ParentAIApproval({ students }: Props) {
         ) : (
           <div className="space-y-6">
             {pendingWorksheets.map((ws) => {
-              const previewTab = activePreviewTabMap[ws.id] || "html";
+              const previewTab = activePreviewTabMap[ws.id] || "questions";
               const answerKeyObj = JSON.parse(ws.answerKey || "{}");
               const rubricObj = JSON.parse(ws.rubric || "{}");
               const explanationObj = JSON.parse(ws.explanation || "{}");
+
+              let jsonPayload: any = null;
+              try {
+                jsonPayload = JSON.parse(ws.jsonDefinition || "{}");
+              } catch {}
+
+              const sections = Array.isArray(jsonPayload?.sections)
+                ? jsonPayload.sections.map((s: any) => normalizeSection(s))
+                : [];
+              const totalQuestionsCount = sections.reduce((acc: number, s: any) => acc + (s.questions?.length || 0), 0);
+
+              let globalQCounter = 0;
 
               return (
                 <div key={ws.id} className="rounded-2xl border border-amber-500/30 bg-card p-6 shadow-md space-y-5">
@@ -220,13 +234,24 @@ export function ParentAIApproval({ students }: Props) {
                   <div className="flex items-center gap-2 border-b border-border/60 pb-2 overflow-x-auto">
                     <button
                       type="button"
+                      onClick={() => setActivePreviewTabMap((prev) => ({ ...prev, [ws.id]: "questions" }))}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                        previewTab === "questions" ? "bg-primary text-primary-foreground shadow-xs" : "bg-secondary text-muted-foreground"
+                      }`}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      Questions & Structure ({totalQuestionsCount})
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setActivePreviewTabMap((prev) => ({ ...prev, [ws.id]: "html" }))}
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                         previewTab === "html" ? "bg-primary text-primary-foreground shadow-xs" : "bg-secondary text-muted-foreground"
                       }`}
                     >
                       <FileCode className="h-3.5 w-3.5" />
-                      Interactive HTML Preview
+                      HTML Overview
                     </button>
 
                     <button
@@ -265,9 +290,103 @@ export function ParentAIApproval({ students }: Props) {
 
                   {/* Preview Tab Content */}
                   <div className="p-4 rounded-xl border border-border bg-secondary/15 min-h-[140px]">
+                    {previewTab === "questions" && (
+                      <div className="space-y-4">
+                        {sections.length === 0 ? (
+                          <div className="text-xs text-muted-foreground italic font-medium p-3">No structured questions found.</div>
+                        ) : (
+                          sections.map((sec: any, secIdx: number) => (
+                            <div key={sec.id || secIdx} className="p-4 rounded-xl border border-border bg-card space-y-3">
+                              <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] font-extrabold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
+                                    {sec.subject || "General"}
+                                  </span>
+                                  <h4 className="text-sm font-extrabold font-title">{sec.title}</h4>
+                                </div>
+                                <span className="text-[10px] font-bold text-muted-foreground">
+                                  {sec.questions?.length || 0} Questions
+                                </span>
+                              </div>
+
+                              {sec.instructions && (
+                                <p className="text-xs font-semibold text-muted-foreground italic bg-secondary/50 p-2.5 rounded-lg border border-border/40">
+                                  Instructions: {sec.instructions}
+                                </p>
+                              )}
+
+                              {sec.passage && (
+                                <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs italic space-y-1">
+                                  <span className="font-extrabold text-primary not-italic block uppercase text-[10px]">Reading Passage:</span>
+                                  <p>&quot;{sec.passage}&quot;</p>
+                                </div>
+                              )}
+
+                              <div className="space-y-3 pt-1">
+                                {sec.questions?.map((q: any) => {
+                                  globalQCounter += 1;
+                                  return (
+                                    <div key={q.id} className="p-3.5 rounded-xl border border-border/80 bg-secondary/20 space-y-2 text-xs">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <span className="font-bold text-foreground">
+                                          <span className="text-primary mr-1.5 font-extrabold">Q{globalQCounter}.</span>
+                                          {q.text}
+                                        </span>
+                                        <span className="shrink-0 text-[10px] font-extrabold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                                          {q.points || 10} pts ({q.type})
+                                        </span>
+                                      </div>
+
+                                      {q.type === "MULTIPLE_CHOICE" && Array.isArray(q.options) && (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 pl-2">
+                                          {q.options.map((opt: string, optIdx: number) => (
+                                            <div key={optIdx} className="p-1.5 rounded border border-border bg-card text-[11px] font-medium text-foreground">
+                                              <span className="font-bold text-primary mr-1">{String.fromCharCode(65 + optIdx)}.</span> {opt}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {q.type === "FILL_IN_BLANK" && q.template && (
+                                        <div className="p-2 rounded bg-card border border-border text-[11px] font-mono text-foreground font-semibold">
+                                          Template: {q.template.replace(/\[blank\d*\]/g, "[ _____ ]")}
+                                        </div>
+                                      )}
+
+                                      {q.type === "MATCHING" && Array.isArray(q.pairs) && (
+                                        <div className="space-y-1 pt-1 pl-2">
+                                          {q.pairs.map((p: any, pIdx: number) => (
+                                            <div key={pIdx} className="flex items-center justify-between p-1.5 rounded bg-card border border-border text-[11px] font-medium">
+                                              <span className="font-bold text-foreground">{p.left}</span>
+                                              <span className="text-muted-foreground font-bold">➔</span>
+                                              <span className="text-primary font-bold">{p.right}</span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {q.type === "ORDERING" && Array.isArray(q.items) && (
+                                        <div className="flex flex-wrap gap-1.5 pt-1 pl-2">
+                                          {q.items.map((it: string, itIdx: number) => (
+                                            <span key={itIdx} className="px-2 py-1 rounded bg-card border border-border text-[11px] font-bold">
+                                              {itIdx + 1}. {it}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+
                     {previewTab === "html" && (
                       <div className="space-y-3">
-                        <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Rendered HTML Markup:</div>
+                        <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Rendered HTML Overview:</div>
                         <div
                           className="prose dark:prose-invert max-w-none text-sm font-medium"
                           dangerouslySetInnerHTML={{ __html: ws.htmlContent }}

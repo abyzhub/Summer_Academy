@@ -198,6 +198,7 @@ model WorksheetAttempt {
   score          Int
   totalQuestions Int
   elapsedTime    Int       @default(0) // Duration in seconds
+  answersJson    String?   // JSON string of submitted student answers [{ questionId, value }]
   completedAt    DateTime  @default(now())
 
   // Relations
