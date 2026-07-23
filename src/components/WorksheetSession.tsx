@@ -436,7 +436,6 @@ export function WorksheetSession({
           {/* List of Questions with Detailed Results */}
           <div className="space-y-4">
             {(() => {
-              let globalReviewIdx = 0;
               const allFlattenedQuestions = sections.flatMap((sec) =>
                 sec.questions.map((q) => ({ ...q, sectionTitle: sec.title, sectionSubject: sec.subject }))
               );
@@ -471,13 +470,20 @@ export function WorksheetSession({
                 };
 
                 // Helper to format target correct answer
-                const formatCorrectVal = (qObj: any): string => {
-                  if (qObj.correctAnswer) return String(qObj.correctAnswer);
-                  if (qObj.blanks && Array.isArray(qObj.blanks)) {
-                    return qObj.blanks.map((b: any) => `${b.id}: ${b.correctAnswer}`).join(", ");
+                const formatCorrectVal = (qObj: QuestionDefinition): string => {
+                  const qAny = qObj as unknown as Record<string, unknown>;
+                  if (qAny.correctAnswer) return String(qAny.correctAnswer);
+                  if (qAny.blanks && Array.isArray(qAny.blanks)) {
+                    return qAny.blanks.map((b: unknown) => {
+                      const obj = b as Record<string, unknown>;
+                      return `${obj.id}: ${obj.correctAnswer}`;
+                    }).join(", ");
                   }
-                  if (qObj.pairs && Array.isArray(qObj.pairs)) {
-                    return qObj.pairs.map((p: any) => `${p.left} ➔ ${p.right}`).join("; ");
+                  if (qAny.pairs && Array.isArray(qAny.pairs)) {
+                    return qAny.pairs.map((p: unknown) => {
+                      const obj = p as Record<string, unknown>;
+                      return `${obj.left} ➔ ${obj.right}`;
+                    }).join("; ");
                   }
                   return "See solution explanation below.";
                 };
@@ -676,11 +682,19 @@ export function WorksheetSession({
         </div>
       )}
 
-      {/* Section Instructions Banner (if passage is generic section instructions) */}
+      {/* Section Instructions & Passage Display */}
       {(() => {
         const rawPassage = activeSection.passage || (currentQuestion as unknown as { passage?: string })?.passage;
         const sectionInstructions = (activeSection as unknown as { instructions?: string }).instructions || (rawPassage && isInstructionText(rawPassage) ? rawPassage : null);
         const readingPassage = rawPassage && !isInstructionText(rawPassage) ? rawPassage : null;
+
+        const secSubj = String(activeSection.subject || "");
+        const wsSubj = String(worksheetSubject || "");
+        const isReadingSubject =
+          secSubj.includes("Comprehension") ||
+          secSubj.includes("Reading") ||
+          wsSubj.includes("Comprehension") ||
+          wsSubj.includes("Reading");
 
         return (
           <>
@@ -695,7 +709,9 @@ export function WorksheetSession({
               <div className="p-5 rounded-2xl border border-primary/30 bg-primary/5 space-y-2 shadow-xs">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-primary uppercase tracking-wider">
                   <BookOpen className="h-4 w-4 text-primary" />
-                  Reading Comprehension Passage
+                  {isReadingSubject
+                    ? "Reading Comprehension Passage"
+                    : `${activeSection.subject || "Section"} Context`}
                 </div>
                 <p className="text-sm font-medium leading-relaxed text-foreground italic border-l-2 border-primary/40 pl-3.5 py-1">
                   &quot;{readingPassage}&quot;
@@ -712,7 +728,7 @@ export function WorksheetSession({
           <div className="flex items-start justify-between gap-4">
             <h3 className="text-lg sm:text-xl font-title font-extrabold text-foreground leading-snug">
               <span className="text-primary mr-2">Q{globalQuestionIdx}.</span>
-              {normalizeQuestionText(currentQuestion)}
+              {normalizeQuestionText(currentQuestion as unknown as Record<string, unknown>)}
             </h3>
             <span className="text-xs font-extrabold text-amber-500 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20 shrink-0">
               {currentQuestion.points} pts

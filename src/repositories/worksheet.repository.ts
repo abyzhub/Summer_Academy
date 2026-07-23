@@ -52,7 +52,7 @@ export async function getWorksheetById(id: string) {
   if (aiWs && aiWs.jsonDefinition) {
     try {
       const payload = JSON.parse(aiWs.jsonDefinition);
-      let answerKeyMap: Record<string, any> = {};
+      let answerKeyMap: Record<string, string> = {};
       if (aiWs.answerKey) {
         try { answerKeyMap = JSON.parse(aiWs.answerKey); } catch {}
       } else if (payload.answerKey) {
@@ -60,7 +60,7 @@ export async function getWorksheetById(id: string) {
       }
 
       if (payload.sections && Array.isArray(payload.sections)) {
-        const normalizedSections = payload.sections.map((s: any) => normalizeSection(s, answerKeyMap));
+        const normalizedSections = payload.sections.map((s: Record<string, unknown>) => normalizeSection(s, answerKeyMap));
         return {
           id: aiWs.id,
           title: aiWs.title || payload.title,
@@ -111,7 +111,7 @@ export async function submitWorksheetAttempt(
     if (aiWs && aiWs.jsonDefinition) {
       try {
         const payload = JSON.parse(aiWs.jsonDefinition);
-        let answerKeyMap: Record<string, any> = {};
+        let answerKeyMap: Record<string, string> = {};
         if (aiWs.answerKey) {
           try { answerKeyMap = JSON.parse(aiWs.answerKey); } catch {}
         } else if (payload.answerKey) {
@@ -119,7 +119,7 @@ export async function submitWorksheetAttempt(
         }
 
         if (payload.sections && Array.isArray(payload.sections)) {
-          const normalizedSections = payload.sections.map((s: any) => normalizeSection(s, answerKeyMap));
+          const normalizedSections = payload.sections.map((s: Record<string, unknown>) => normalizeSection(s, answerKeyMap));
           jsonWs = {
             id: aiWs.id,
             title: aiWs.title || payload.title,

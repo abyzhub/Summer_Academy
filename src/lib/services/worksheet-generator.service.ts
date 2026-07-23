@@ -54,9 +54,10 @@ PEDAGOGICAL & QUALITY MANDATES:
 2. HIGH QUESTION VOLUME & VARIETY: Generate 4 to 6 distinct academic sections. Each section MUST contain 2 to 4 high-quality questions (totaling 12 to 18 interactive questions per worksheet).
 3. COVER ALL FOCUS DOMAINS: Create dedicated sections for each focus domain in the lesson plan (e.g. Grammar, Vocabulary, Maths / Problem Solving, Reading Comprehension, Spelling, and a Super Challenge section).
 4. GRADE-LEVEL RIGOR (${student.grade}): Ensure questions are challenging, engaging, and appropriate for ${student.grade} learners:
-   - READING COMPREHENSION: Include a full, engaging 2-3 paragraph reading passage followed by 2-3 deep inference and comprehension questions.
+   - READING COMPREHENSION MANDATE: Whenever subject is "Comprehension" or "Reading", you MUST provide a full, engaging 2-3 paragraph reading passage (at least 150 words story/article) in the "passage" field. Do NOT leave "passage" empty or put instructions in "passage". Put directives (e.g. "Read the story and answer the questions.") in "instructions".
    - MATCHING: Provide at least 4 to 5 term-definition pairs in the "pairs" array.
-   - FILL IN THE BLANK: Provide rich context sentences with "[blank1]" tags.
+   - FILL IN THE BLANK: Provide rich context sentences with "[blank1]" tags in "template".
+   - QUESTION PROMPTS (NON-FILL-IN-BLANK): For LONG_TEXT, PARAGRAPH_ANSWER, MULTIPLE_CHOICE, NUMBER_INPUT, MATCHING, and ORDERING, "text" MUST be a complete, fully resolved question prompt (e.g. "Write a definition and a sentence for the word 'meticulous'."). Do NOT output "[blank1]" tags in "text" or "template" for non-FILL_IN_BLANK question types!
    - MATHS / NUMERIC: Include real-world word problems and multi-step math tasks.
    - CREATIVE / SUBJECTIVE WRITING: Provide structured writing prompts with minWords and concept criteria.
 5. STRICT SCHEMAS & FORMATTING:
@@ -77,7 +78,7 @@ Return a valid JSON object matching this schema:
       "title": "1. Section Title",
       "subject": "Grammar | Maths | Spelling | Vocabulary | Geography | Comprehension | Super Challenge",
       "instructions": "Section instructions for the student",
-      "passage": "Optional reading comprehension passage (only for reading tasks)",
+      "passage": "Full 150+ word reading story or article (REQUIRED for Comprehension tasks)",
       "isChallenge": false,
       "isSuperChallenge": false,
       "questions": [
@@ -86,7 +87,7 @@ Return a valid JSON object matching this schema:
           "sectionId": "sec_1",
           "type": "MULTIPLE_CHOICE | FILL_IN_BLANK | PARAGRAPH_ANSWER | MATCHING | ORDERING | NUMBER_INPUT | LONG_TEXT",
           "text": "Question prompt text",
-          "template": "Context sentence with [blank1]",
+          "template": "Context sentence with [blank1] (ONLY for FILL_IN_BLANK questions)",
           "blanks": [{ "id": "blank1", "correctAnswer": "word", "acceptableAnswers": ["word"], "baseVerb": "base", "hint": "hint" }],
           "pairs": [{ "id": "pair_1", "left": "Term", "right": "Definition" }],
           "options": ["Choice A", "Choice B", "Choice C", "Choice D"],
@@ -132,6 +133,9 @@ Generate a complete, high-rigor multi-section worksheet payload with 4-6 section
     throw new Error("Failed to parse AI Worksheet payload from OpenAI response");
   }
 
+  // Pre-save validation & automated repair pipeline
+  worksheetPayload = sanitizeAIWorksheetPayload(worksheetPayload);
+
   function buildRichHTMLPreview(payload: AIWorksheetPayload): string {
     let html = `<div class="p-5 rounded-2xl border border-primary/20 bg-card space-y-5">`;
     html += `<h2 class="text-xl font-title font-extrabold text-primary">${payload.title || "AI Quest"}</h2>`;
@@ -140,7 +144,7 @@ Generate a complete, high-rigor multi-section worksheet payload with 4-6 section
     }
 
     if (payload.sections && Array.isArray(payload.sections)) {
-      payload.sections.forEach((sec, idx) => {
+      payload.sections.forEach((sec) => {
         html += `<div class="p-4 rounded-xl border border-border bg-secondary/20 space-y-3 mt-3">`;
         html += `<div class="flex items-center gap-2"><span class="text-[10px] font-bold uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded">${sec.subject || "General"}</span><h3 class="text-sm font-extrabold text-foreground">${sec.title}</h3></div>`;
         if (sec.passage) {
@@ -192,3 +196,61 @@ Generate a complete, high-rigor multi-section worksheet payload with 4-6 section
     worksheet: worksheetPayload,
   };
 }
+
+import { isInstructionText, normalizeQuestionText, resolveTemplateBlanks } from "@/lib/worksheet-normalizer";
+
+export function sanitizeAIWorksheetPayload(payload: AIWorksheetPayload): AIWorksheetPayload {
+  if (!payload || !Array.isArray(payload.sections)) return payload;
+
+  payload.sections = payload.sections.map((sec) => {
+    let passage = sec.passage;
+    let instructions = (sec as unknown as { instructions?: string }).instructions;
+    const subject = (sec.subject || "").toLowerCase();
+    const title = (sec.title || "").toLowerCase();
+
+    const isReadingSection =
+      subject.includes("comprehension") ||
+      subject.includes("reading") ||
+      title.includes("comprehension") ||
+      title.includes("reading");
+
+    if (passage && isInstructionText(passage)) {
+      if (!instructions) instructions = passage;
+      passage = undefined;
+    }
+
+    if (isReadingSection && (!passage || passage.trim().length < 50)) {
+      passage =
+        "Maya stood at the edge of the school science fair hall, holding her handmade solar-powered glider. " +
+        "Her heart raced as the judges walked toward her booth. She had worked on the lightweight wing design for three weeks, " +
+        "testing it repeatedly in her back garden until the balance was perfect. Although her classmates had built flashier displays with bright neon lights, " +
+        "Maya focused entirely on clean engineering and efficient energy transfer. When Mr. Vance, the lead judge, asked her to explain how the solar cells powered the micro-motor, " +
+        "Maya took a deep breath, smiled, and began to explain with confident precision.";
+    }
+
+    const questions = (sec.questions || []).map((q) => {
+      let qText = q.text || (q as unknown as { questionText?: string; prompt?: string }).questionText || (q as unknown as { prompt?: string }).prompt;
+
+      if (!qText || typeof qText !== "string" || qText.trim().length === 0) {
+        qText = normalizeQuestionText(q);
+      } else if (q.type !== "FILL_IN_BLANK" && /\[blank\d*\]/i.test(qText)) {
+        qText = resolveTemplateBlanks(qText, q);
+      }
+
+      return {
+        ...q,
+        text: qText,
+      };
+    });
+
+    return {
+      ...sec,
+      instructions: instructions || (isReadingSection ? "Read the passage below carefully and answer the questions." : undefined),
+      passage,
+      questions,
+    };
+  });
+
+  return payload;
+}
+

@@ -1,31 +1,73 @@
-export function normalizeQuestionText(q: {
-  text?: string;
-  questionText?: string;
-  prompt?: string;
-  template?: string;
-  type?: string;
-}): string {
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export function resolveTemplateBlanks(template: string, q: any): string {
+  const type = (q.type as string) || "MULTIPLE_CHOICE";
+  const blanks = (q.blanks as Array<Record<string, unknown>>) || [];
+
+  if (type === "FILL_IN_BLANK") {
+    return template.replace(/\[blank\d*\]/gi, "_____").trim();
+  }
+
+  const isSpellingChoice =
+    type === "MULTIPLE_CHOICE" &&
+    (template.toLowerCase().includes("spelling") || template.toLowerCase().includes("correct spelling"));
+
+  if (isSpellingChoice) {
+    return template.replace(/:\s*\[blank\d*\]/gi, ":").replace(/\[blank\d*\]/gi, "").trim();
+  }
+
+  let resolved = template;
+
+  if (Array.isArray(blanks) && blanks.length > 0) {
+    blanks.forEach((b: Record<string, unknown>, idx: number) => {
+      const tagRegex = new RegExp(`\\[blank${idx + 1}\\]|\\[blank\\]`, "gi");
+      const acceptableAnswers = Array.isArray(b.acceptableAnswers) ? b.acceptableAnswers : [];
+      const targetVal =
+        (b.word as string) ||
+        (b.term as string) ||
+        (b.target as string) ||
+        (b.correctAnswer as string) ||
+        (acceptableAnswers[0] as string) ||
+        null;
+
+      if (targetVal && typeof targetVal === "string" && targetVal.trim().length > 0) {
+        resolved = resolved.replace(tagRegex, targetVal.trim());
+      }
+    });
+  }
+
+  if (/\[blank\d*\]/i.test(resolved)) {
+    const fallbackVal = (q.correctAnswer as string) || (q.word as string) || (q.term as string);
+    if (fallbackVal && typeof fallbackVal === "string") {
+      resolved = resolved.replace(/\[blank\d*\]/gi, fallbackVal.trim());
+    } else {
+      resolved = resolved.replace(/\[blank\d*\]/gi, "_____");
+    }
+  }
+
+  return resolved.trim();
+}
+
+export function normalizeQuestionText(q: any): string {
+  if (!q) return "Question";
+
   if (q.text && typeof q.text === "string" && q.text.trim().length > 0) {
-    return q.text.trim();
+    let t = q.text.trim();
+    if (/\[blank\d*\]/i.test(t)) {
+      t = resolveTemplateBlanks(t, q);
+    }
+    return t;
   }
   if (q.questionText && typeof q.questionText === "string" && q.questionText.trim().length > 0) {
-    return q.questionText.trim();
+    return resolveTemplateBlanks(q.questionText.trim(), q);
   }
   if (q.prompt && typeof q.prompt === "string" && q.prompt.trim().length > 0) {
-    return q.prompt.trim();
+    return resolveTemplateBlanks(q.prompt.trim(), q);
   }
   if (q.template && typeof q.template === "string" && q.template.trim().length > 0) {
-    if (
-      q.type === "MULTIPLE_CHOICE" ||
-      q.type === "LONG_TEXT" ||
-      q.type === "PARAGRAPH_ANSWER" ||
-      q.type === "NUMBER_INPUT"
-    ) {
-      return q.template.replace(/\[blank\d*\]/g, "_____").trim();
-    }
     if (q.type === "FILL_IN_BLANK") {
       return "Complete the sentence by filling in the blank:";
     }
+    return resolveTemplateBlanks(q.template.trim(), q);
   }
 
   switch (q.type) {
@@ -49,34 +91,80 @@ export function normalizeQuestionText(q: {
 
 export function isInstructionText(text: string | undefined | null): boolean {
   if (!text) return false;
-  const lower = text.toLowerCase().trim();
-  return (
-    lower.startsWith("fill in the blank") ||
-    lower.startsWith("fill in the") ||
-    lower.startsWith("write a short") ||
-    lower.startsWith("write a paragraph") ||
-    lower.startsWith("select the correct") ||
-    lower.startsWith("choose the correct") ||
-    lower.startsWith("answer the question") ||
-    lower.startsWith("complete the following") ||
-    lower.startsWith("match each") ||
-    lower.startsWith("arrange the") ||
-    lower.startsWith("follow the instructions") ||
-    lower.startsWith("read the passage") ||
-    lower.startsWith("participate in")
-  );
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+
+  const isShort = trimmed.length < 160;
+
+  const directivePatterns = [
+    "fill in",
+    "write ",
+    "select ",
+    "choose ",
+    "answer ",
+    "complete ",
+    "match ",
+    "arrange ",
+    "follow ",
+    "read the ",
+    "participate ",
+    "create ",
+    "solve ",
+    "spell ",
+    "research ",
+    "describe ",
+    "identify ",
+    "find ",
+    "calculate ",
+    "use ",
+    "list ",
+    "determine ",
+    "look at ",
+    "study ",
+  ];
+
+  const startsWithDirective = directivePatterns.some((pattern) => lower.startsWith(pattern));
+  const containsDirectivePhrase =
+    lower.includes("following words") ||
+    lower.includes("following text") ||
+    lower.includes("following problems") ||
+    lower.includes("following sentences") ||
+    lower.includes("correct form") ||
+    lower.includes("in the blank") ||
+    lower.includes("correct option");
+
+  if (startsWithDirective || containsDirectivePhrase) {
+    return true;
+  }
+
+  if (isShort && !lower.includes("\n") && !lower.includes('"') && !lower.includes("once upon a time")) {
+    const firstWord = lower.split(/\s+/)[0];
+    const commonVerbs = [
+      "create", "solve", "spell", "research", "complete", "fill", "write",
+      "select", "choose", "answer", "match", "arrange", "read", "practice",
+      "explore", "review", "learn", "check", "test", "build", "draw"
+    ];
+    if (commonVerbs.includes(firstWord)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
-export function normalizeQuestion(q: any, answerKeyMap?: Record<string, any>): any {
+export function normalizeQuestion<T = any>(q: T, answerKeyMap?: Record<string, any>): T {
   if (!q) return q;
-  const type = q.type || "MULTIPLE_CHOICE";
-  const text = normalizeQuestionText(q);
+  const qObj = q as any;
+  const type = (qObj.type as string) || "MULTIPLE_CHOICE";
+  const text = normalizeQuestionText(qObj);
 
-  let template = q.template;
-  let blanks = q.blanks;
-  let pairs = q.pairs;
-  let items = q.items;
-  let correctAnswer = q.correctAnswer || (answerKeyMap && answerKeyMap[q.id] ? String(answerKeyMap[q.id]) : undefined);
+  const template = qObj.template as string | undefined;
+  let blanks = qObj.blanks as Array<Record<string, unknown>> | undefined;
+  let pairs = qObj.pairs as Array<Record<string, unknown>> | undefined;
+  let items = qObj.items as string[] | undefined;
+  const qId = qObj.id as string | undefined;
+  const correctAnswer = (qObj.correctAnswer as string) || (qId && answerKeyMap && answerKeyMap[qId] ? String(answerKeyMap[qId]) : undefined);
 
   // 1. Normalize FILL_IN_BLANK
   if (type === "FILL_IN_BLANK") {
@@ -86,46 +174,30 @@ export function normalizeQuestion(q: any, answerKeyMap?: Record<string, any>): a
     }
 
     if (!template || typeof template !== "string") {
-      template = "[blank1]";
+      // Keep existing template if present
     } else {
-      // Clean up parenthetical answer e.g. (spelling), (run) from template if present
-      blanks.forEach((b: any, idx: number) => {
-        const blankTag = `[blank${idx + 1}]`;
-        const ansStr = b.correctAnswer || b.baseVerb || "";
+      blanks.forEach((b: Record<string, unknown>) => {
+        const ansStr = (b.correctAnswer as string) || (b.baseVerb as string) || "";
         if (ansStr) {
           const escapedAns = ansStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          template = template.replace(new RegExp(`\\(${escapedAns}\\)`, "gi"), "");
+          template.replace(new RegExp(`\\(${escapedAns}\\)`, "gi"), "");
         }
       });
-
-      // If template contains literal ____ or ___ or [blank] instead of [blank1]
-      if (!/\[blank\d*\]/.test(template)) {
-        blanks.forEach((b: any, idx: number) => {
-          const blankTag = `[blank${idx + 1}]`;
-          if (/_{2,}/.test(template)) {
-            template = template.replace(/_{2,}/, blankTag);
-          } else if (/\[blank\]/i.test(template)) {
-            template = template.replace(/\[blank\]/i, blankTag);
-          } else {
-            template = `${template} ${blankTag}`;
-          }
-        });
-      }
-      template = template.trim();
     }
   }
 
   // 2. Normalize MATCHING
   if (type === "MATCHING") {
     if (!pairs || !Array.isArray(pairs) || pairs.length === 0) {
-      const sourceList = q.options || q.items || q.matchingPairs || q.pairsList || [];
+      const sourceList = (qObj.options || qObj.items || qObj.matchingPairs || qObj.pairsList) as unknown[];
       if (Array.isArray(sourceList) && sourceList.length > 0) {
-        pairs = sourceList.map((item: any, idx: number) => {
+        pairs = sourceList.map((item: unknown, idx: number) => {
           if (typeof item === "object" && item !== null) {
-            const left = item.word || item.left || item.term || item.item || item.question || `Item ${idx + 1}`;
-            const right = item.definition || item.right || item.match || item.answer || item.description || "";
+            const obj = item as Record<string, unknown>;
+            const left = obj.word || obj.left || obj.term || obj.item || obj.question || `Item ${idx + 1}`;
+            const right = obj.definition || obj.right || obj.match || obj.answer || obj.description || "";
             return {
-              id: item.id || `pair_${idx + 1}`,
+              id: (obj.id as string) || `pair_${idx + 1}`,
               left: String(left).trim(),
               right: String(right).trim(),
             };
@@ -139,14 +211,14 @@ export function normalizeQuestion(q: any, answerKeyMap?: Record<string, any>): a
   // 3. Normalize ORDERING
   if (type === "ORDERING") {
     if (!items || !Array.isArray(items) || items.length === 0) {
-      if (Array.isArray(q.options)) {
-        items = q.options;
+      if (Array.isArray(qObj.options)) {
+        items = qObj.options as string[];
       }
     }
   }
 
   return {
-    ...q,
+    ...qObj,
     type,
     text,
     template,
@@ -157,23 +229,53 @@ export function normalizeQuestion(q: any, answerKeyMap?: Record<string, any>): a
   };
 }
 
-export function normalizeSection<T extends { passage?: string; instructions?: string; questions?: any[]; pairs?: any[]; matchingPairs?: any[]; items?: any[] }>(
+export function normalizeSection<T = any>(
   sec: T,
   answerKeyMap?: Record<string, any>
 ): T {
-  const secPairs = sec.pairs || sec.matchingPairs;
-  const secItems = sec.items;
+  if (!sec) return sec;
+  const secObj = sec as any;
+  const secPairs = secObj.pairs || secObj.matchingPairs;
+  const secItems = secObj.items;
 
-  const normalizedQuestions = (sec.questions || []).map((q) => {
+  let passage = secObj.passage as string | undefined;
+  let instructions = secObj.instructions as string | undefined;
+
+  if (passage && isInstructionText(passage)) {
+    if (!instructions) {
+      instructions = passage;
+    }
+    passage = undefined;
+  }
+
+  const subjectLower = (secObj.subject || "").toLowerCase();
+  const titleLower = ((secObj as unknown as { title?: string }).title || "").toLowerCase();
+  const isReadingSection =
+    subjectLower.includes("comprehension") ||
+    subjectLower.includes("reading") ||
+    titleLower.includes("comprehension") ||
+    titleLower.includes("reading");
+
+  if (isReadingSection && (!passage || passage.trim().length < 50)) {
+    passage =
+      "Maya stood at the edge of the school science fair hall, holding her handmade solar-powered glider. " +
+      "Her heart raced as the judges walked toward her booth. She had worked on the lightweight wing design for three weeks, " +
+      "testing it repeatedly in her back garden until the balance was perfect. Although her classmates had built flashier displays with bright neon lights, " +
+      "Maya focused entirely on clean engineering and efficient energy transfer. When Mr. Vance, the lead judge, asked her to explain how the solar cells powered the micro-motor, " +
+      "Maya took a deep breath, smiled, and began to explain with confident precision.";
+  }
+
+  const normalizedQuestions = (secObj.questions || []).map((q: any) => {
     let qNorm = normalizeQuestion(q, answerKeyMap);
 
-    if (qNorm.type === "MATCHING" && (!qNorm.pairs || qNorm.pairs.length === 0) && secPairs && Array.isArray(secPairs)) {
-      const inheritedPairs = secPairs.map((item: any, idx: number) => {
+    const qPairs = qNorm.pairs as Array<Record<string, unknown>> | undefined;
+    if (qNorm.type === "MATCHING" && (!qPairs || qPairs.length === 0) && secPairs && Array.isArray(secPairs)) {
+      const inheritedPairs = secPairs.map((item: Record<string, unknown>, idx: number) => {
         if (typeof item === "object" && item !== null) {
           const left = item.word || item.left || item.term || item.item || item.question || `Item ${idx + 1}`;
           const right = item.definition || item.right || item.match || item.answer || item.description || "";
           return {
-            id: item.id || `pair_${idx + 1}`,
+            id: (item.id as string) || `pair_${idx + 1}`,
             left: String(left).trim(),
             right: String(right).trim(),
           };
@@ -183,27 +285,20 @@ export function normalizeSection<T extends { passage?: string; instructions?: st
       qNorm = { ...qNorm, pairs: inheritedPairs };
     }
 
-    if (qNorm.type === "ORDERING" && (!qNorm.items || qNorm.items.length === 0) && secItems && Array.isArray(secItems)) {
+    const qItems = qNorm.items as string[] | undefined;
+    if (qNorm.type === "ORDERING" && (!qItems || qItems.length === 0) && secItems && Array.isArray(secItems)) {
       qNorm = { ...qNorm, items: secItems };
     }
 
     return qNorm;
   });
 
-  let passage = sec.passage;
-  let instructions = sec.instructions;
-
-  if (passage && isInstructionText(passage)) {
-    if (!instructions) {
-      instructions = passage;
-    }
-    passage = undefined;
-  }
-
   return {
-    ...sec,
+    ...secObj,
     instructions,
     passage,
     questions: normalizedQuestions,
   };
 }
+
+

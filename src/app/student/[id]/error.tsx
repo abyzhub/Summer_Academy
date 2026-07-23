@@ -5,10 +5,9 @@ import Link from "next/link";
 import { RefreshCw, Home } from "lucide-react";
 
 export default function StudentErrorBoundary({
-  _error,
   reset,
 }: {
-  _error: Error & { digest?: string };
+  error: Error & { digest?: string };
   reset: () => void;
 }) {
   return (

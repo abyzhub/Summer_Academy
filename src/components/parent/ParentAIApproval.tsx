@@ -182,15 +182,17 @@ export function ParentAIApproval({ students }: Props) {
               const rubricObj = JSON.parse(ws.rubric || "{}");
               const explanationObj = JSON.parse(ws.explanation || "{}");
 
-              let jsonPayload: any = null;
+              let jsonPayload: Record<string, unknown> | null = null;
               try {
                 jsonPayload = JSON.parse(ws.jsonDefinition || "{}");
               } catch {}
 
-              const sections = Array.isArray(jsonPayload?.sections)
-                ? jsonPayload.sections.map((s: any) => normalizeSection(s))
-                : [];
-              const totalQuestionsCount = sections.reduce((acc: number, s: any) => acc + (s.questions?.length || 0), 0);
+              const rawSections = Array.isArray(jsonPayload?.sections) ? (jsonPayload.sections as Record<string, unknown>[]) : [];
+              const sections = rawSections.map((s) => normalizeSection(s));
+              const totalQuestionsCount = sections.reduce((acc: number, s: Record<string, unknown>) => {
+                const qList = (s.questions as unknown[]) || [];
+                return acc + qList.length;
+              }, 0);
 
               let globalQCounter = 0;
 
@@ -295,91 +297,96 @@ export function ParentAIApproval({ students }: Props) {
                         {sections.length === 0 ? (
                           <div className="text-xs text-muted-foreground italic font-medium p-3">No structured questions found.</div>
                         ) : (
-                          sections.map((sec: any, secIdx: number) => (
-                            <div key={sec.id || secIdx} className="p-4 rounded-xl border border-border bg-card space-y-3">
-                              <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-extrabold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
-                                    {sec.subject || "General"}
+                          sections.map((sec: Record<string, unknown>, secIdx: number) => {
+                            const secQuestions = (sec.questions as Array<Record<string, unknown>>) || [];
+                            return (
+                              <div key={(sec.id as string) || secIdx} className="p-4 rounded-xl border border-border bg-card space-y-3">
+                                <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[10px] font-extrabold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
+                                      {(sec.subject as string) || "General"}
+                                    </span>
+                                    <h4 className="text-sm font-extrabold font-title">{sec.title as string}</h4>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-muted-foreground">
+                                    {secQuestions.length} Questions
                                   </span>
-                                  <h4 className="text-sm font-extrabold font-title">{sec.title}</h4>
                                 </div>
-                                <span className="text-[10px] font-bold text-muted-foreground">
-                                  {sec.questions?.length || 0} Questions
-                                </span>
-                              </div>
 
-                              {sec.instructions && (
-                                <p className="text-xs font-semibold text-muted-foreground italic bg-secondary/50 p-2.5 rounded-lg border border-border/40">
-                                  Instructions: {sec.instructions}
-                                </p>
-                              )}
+                                {Boolean(sec.instructions) && (
+                                  <p className="text-xs font-semibold text-muted-foreground italic bg-secondary/50 p-2.5 rounded-lg border border-border/40">
+                                    Instructions: {sec.instructions as string}
+                                  </p>
+                                )}
 
-                              {sec.passage && (
-                                <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs italic space-y-1">
-                                  <span className="font-extrabold text-primary not-italic block uppercase text-[10px]">Reading Passage:</span>
-                                  <p>&quot;{sec.passage}&quot;</p>
-                                </div>
-                              )}
+                                {Boolean(sec.passage) && (
+                                  <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs italic space-y-1">
+                                    <span className="font-extrabold text-primary not-italic block uppercase text-[10px]">Reading Passage:</span>
+                                    <p>&quot;{sec.passage as string}&quot;</p>
+                                  </div>
+                                )}
 
-                              <div className="space-y-3 pt-1">
-                                {sec.questions?.map((q: any) => {
-                                  globalQCounter += 1;
-                                  return (
-                                    <div key={q.id} className="p-3.5 rounded-xl border border-border/80 bg-secondary/20 space-y-2 text-xs">
-                                      <div className="flex items-start justify-between gap-2">
-                                        <span className="font-bold text-foreground">
-                                          <span className="text-primary mr-1.5 font-extrabold">Q{globalQCounter}.</span>
-                                          {q.text}
-                                        </span>
-                                        <span className="shrink-0 text-[10px] font-extrabold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                                          {q.points || 10} pts ({q.type})
-                                        </span>
+                                <div className="space-y-3 pt-1">
+                                  {secQuestions.map((q: Record<string, unknown>) => {
+                                    globalQCounter += 1;
+                                    const options = Array.isArray(q.options) ? (q.options as string[]) : [];
+                                    const pairs = Array.isArray(q.pairs) ? (q.pairs as Array<Record<string, unknown>>) : [];
+                                    return (
+                                      <div key={q.id as string} className="p-3.5 rounded-xl border border-border/80 bg-secondary/20 space-y-2 text-xs">
+                                        <div className="flex items-start justify-between gap-2">
+                                          <span className="font-bold text-foreground">
+                                            <span className="text-primary mr-1.5 font-extrabold">Q{globalQCounter}.</span>
+                                            {q.text as string}
+                                          </span>
+                                          <span className="shrink-0 text-[10px] font-extrabold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                                            {(q.points as number) || 10} pts ({q.type as string})
+                                          </span>
+                                        </div>
+
+                                        {q.type === "MULTIPLE_CHOICE" && options.length > 0 && (
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 pl-2">
+                                            {options.map((opt: string, optIdx: number) => (
+                                              <div key={optIdx} className="p-1.5 rounded border border-border bg-card text-[11px] font-medium text-foreground">
+                                                <span className="font-bold text-primary mr-1">{String.fromCharCode(65 + optIdx)}.</span> {opt}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+
+                                        {q.type === "FILL_IN_BLANK" && Boolean(q.template) && (
+                                          <div className="p-2 rounded bg-card border border-border text-[11px] font-mono text-foreground font-semibold">
+                                            Template: {(q.template as string).replace(/\[blank\d*\]/g, "[ _____ ]")}
+                                          </div>
+                                        )}
+
+                                        {q.type === "MATCHING" && pairs.length > 0 && (
+                                          <div className="space-y-1 pt-1 pl-2">
+                                            {pairs.map((p: Record<string, unknown>, pIdx: number) => (
+                                              <div key={pIdx} className="flex items-center justify-between p-1.5 rounded bg-card border border-border text-[11px] font-medium">
+                                                <span className="font-bold text-foreground">{p.left as string}</span>
+                                                <span className="text-muted-foreground font-bold">➔</span>
+                                                <span className="text-primary font-bold">{p.right as string}</span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+
+                                        {q.type === "ORDERING" && Array.isArray(q.items) && (
+                                          <div className="flex flex-wrap gap-1.5 pt-1 pl-2">
+                                            {(q.items as string[]).map((it: string, itIdx: number) => (
+                                              <span key={itIdx} className="px-2 py-1 rounded bg-card border border-border text-[11px] font-bold">
+                                                {itIdx + 1}. {it}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
                                       </div>
-
-                                      {q.type === "MULTIPLE_CHOICE" && Array.isArray(q.options) && (
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 pl-2">
-                                          {q.options.map((opt: string, optIdx: number) => (
-                                            <div key={optIdx} className="p-1.5 rounded border border-border bg-card text-[11px] font-medium text-foreground">
-                                              <span className="font-bold text-primary mr-1">{String.fromCharCode(65 + optIdx)}.</span> {opt}
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
-
-                                      {q.type === "FILL_IN_BLANK" && q.template && (
-                                        <div className="p-2 rounded bg-card border border-border text-[11px] font-mono text-foreground font-semibold">
-                                          Template: {q.template.replace(/\[blank\d*\]/g, "[ _____ ]")}
-                                        </div>
-                                      )}
-
-                                      {q.type === "MATCHING" && Array.isArray(q.pairs) && (
-                                        <div className="space-y-1 pt-1 pl-2">
-                                          {q.pairs.map((p: any, pIdx: number) => (
-                                            <div key={pIdx} className="flex items-center justify-between p-1.5 rounded bg-card border border-border text-[11px] font-medium">
-                                              <span className="font-bold text-foreground">{p.left}</span>
-                                              <span className="text-muted-foreground font-bold">➔</span>
-                                              <span className="text-primary font-bold">{p.right}</span>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
-
-                                      {q.type === "ORDERING" && Array.isArray(q.items) && (
-                                        <div className="flex flex-wrap gap-1.5 pt-1 pl-2">
-                                          {q.items.map((it: string, itIdx: number) => (
-                                            <span key={itIdx} className="px-2 py-1 rounded bg-card border border-border text-[11px] font-bold">
-                                              {itIdx + 1}. {it}
-                                            </span>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
+                                    );
+                                  })}
+                                </div>
                               </div>
-                            </div>
-                          ))
+                            );
+                          })
                         )}
                       </div>
                     )}

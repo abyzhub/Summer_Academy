@@ -103,8 +103,9 @@ export function isQuestionAnswerCorrect(q: QuestionDefinition, answer: unknown):
   switch (q.type) {
     case "MULTIPLE_CHOICE": {
       const val = typeof answer === "string" ? answer.trim().toLowerCase() : "";
-      const qAny = q as any;
-      const rawTarget = String(q.correctAnswer || (qAny.blanks && qAny.blanks[0]?.correctAnswer) || "").trim().toLowerCase();
+      const qAny = q as unknown as Record<string, unknown>;
+      const blanks = (qAny.blanks as Array<Record<string, unknown>>) || [];
+      const rawTarget = String(q.correctAnswer || (blanks && blanks[0]?.correctAnswer) || "").trim().toLowerCase();
       if (!val || !rawTarget) return false;
 
       // 1. Direct match
