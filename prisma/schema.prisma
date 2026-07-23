@@ -8,14 +8,26 @@ generator client {
 }
 
 model Student {
-  id              String             @id @default(cuid())
-  name            String
-  grade           String             // e.g., "2nd Class", "5th Class"
-  totalXP         Int                @default(0)
-  currentStreak   Int                @default(0)
-  highestStreak   Int                @default(0)
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  id                        String             @id @default(cuid())
+  name                      String
+  grade                     String             // e.g., "2nd Class", "5th Class"
+  country                   String             @default("Ireland")
+  curriculum                String             @default("Irish Primary Curriculum")
+  nativeLanguage            String             @default("English")
+  englishProficiency        String             @default("Native")
+  parentTeachingPreference  String             @default("High rigor with non-fiction stories and creative challenges")
+  preferredThemes           String             @default("[\"Space Exploration\", \"Ancient History\", \"Ocean & Wildlife\"]") // JSON array string
+  currentStrengths          String             @default("[\"Reading Comprehension\", \"Vocabulary\"]") // JSON array string
+  currentWeaknesses         String             @default("[\"Long Division\", \"Punctuation\"]") // JSON array string
+  difficultyPreference      String             @default("One notch above school grade level")
+  currentProgression        String             @default("Grade 5 Standard Mastery & Acceleration")
+  completedConcepts         String             @default("[\"Basic Multiplication\", \"Noun & Verb Identification\", \"Capitalization\"]") // JSON array string
+  conceptsNotYetIntroduced  String             @default("[\"Calculus\", \"Subjunctive Mood\", \"Organic Chemistry\"]") // JSON array string
+  totalXP                   Int                @default(0)
+  currentStreak             Int                @default(0)
+  highestStreak             Int                @default(0)
+  createdAt                 DateTime           @default(now())
+  updatedAt                 DateTime           @updatedAt
 
   // Relations
   badges          Badge[]            // Many-to-many implicit relationship with Badge

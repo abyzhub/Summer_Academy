@@ -13,6 +13,10 @@ interface CallOpenAIOptions {
   systemPrompt: string;
   userPrompt: string;
   jsonFormat?: boolean;
+  sectionId?: string;
+  targetDifficulty?: number;
+  curriculumTarget?: string;
+  validationResult?: { isValid: boolean; errors: string[] };
 }
 
 export async function callOpenAIAndLog({
@@ -21,15 +25,30 @@ export async function callOpenAIAndLog({
   systemPrompt,
   userPrompt,
   jsonFormat = false,
+  sectionId,
+  targetDifficulty,
+  curriculumTarget,
+  validationResult,
 }: CallOpenAIOptions): Promise<string> {
+  const selectedModel = openai ? (process.env.OPENAI_MODEL || "gpt-4o-mini") : "mock-runner";
   const fullPromptLog = `--- SYSTEM PROMPT ---\n${systemPrompt}\n\n--- USER PROMPT ---\n${userPrompt}`;
+  const startTime = Date.now();
+
+  console.log("\n=======================================================");
+  console.log(`🤖 [LLM REQUEST] Service: ${service} | Model: ${selectedModel}`);
+  if (sectionId) console.log(`📌 Section: ${sectionId} | Difficulty: ${targetDifficulty || 'N/A'}/10 | Target: ${curriculumTarget || 'General'}`);
+  console.log("=======================================================");
+  console.log("--- SYSTEM PROMPT ---");
+  console.log(systemPrompt);
+  console.log("\n--- USER PROMPT ---");
+  console.log(userPrompt);
+  console.log("=======================================================\n");
 
   let responseText = "";
   let tokensUsed = 0;
 
   if (openai) {
     try {
-      const selectedModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
       const response = await openai.chat.completions.create({
         model: selectedModel,
         messages: [
@@ -48,9 +67,19 @@ export async function callOpenAIAndLog({
     }
   } else {
     // Deterministic mock fallback when OPENAI_API_KEY is not configured
+    console.log("⚠️ OPENAI_API_KEY not configured. Falling back to mock runner response.");
     responseText = generateMockResponse(service);
     tokensUsed = 150;
   }
+
+  const generationTimeMs = Date.now() - startTime;
+  const statusStr = validationResult ? (validationResult.isValid ? "PASSED ✅" : `FAILED ❌ (${validationResult.errors.join("; ")})`) : "N/A";
+
+  console.log("\n=======================================================");
+  console.log(`✨ [LLM RESPONSE] Service: ${service} | Tokens: ${tokensUsed} | Time: ${generationTimeMs}ms | Validation: ${statusStr}`);
+  console.log("=======================================================");
+  console.log(responseText);
+  console.log("=======================================================\n");
 
   // Store prompt and response in AILog table
   await prisma.aILog.create({
@@ -60,7 +89,7 @@ export async function callOpenAIAndLog({
       prompt: fullPromptLog,
       response: responseText,
       tokensUsed,
-      model: openai ? (process.env.OPENAI_MODEL || "gpt-4o-mini") : "mock-runner",
+      model: selectedModel,
     },
   });
 

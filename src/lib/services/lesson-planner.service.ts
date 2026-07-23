@@ -1,78 +1,166 @@
-import { callOpenAIAndLog } from "@/lib/openai";
-import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { prisma } from "@/lib/prisma";
+import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
+import { LessonPlan, LessonPlanSection } from "@/types/pipeline.types";
+import { getNextSkillToTeach } from "@/lib/curriculum/CurriculumMap";
+import { getExpandedStudentProfile } from "./student-profile.service";
 
-export interface JSONLessonPlan {
-  title: string;
-  description: string;
-  focusDomains: string[];
-  recommendedDifficulty: string;
-  learningObjectives: string[];
-  plannedActivities: string[];
-}
+const THEMES = [
+  "Cosmic Space Voyager & Astronomy",
+  "Deep Sea Submarine Expedition",
+  "Ancient Civilizations & Artifact Mysteries",
+  "Jungle Safari & Wildlife Conservation",
+  "Time Traveler Chronicles & Historical Inventions",
+  "Mountain Summit Expedition & Wilderness Survival",
+];
 
-export async function generateAILessonPlan(studentId: string): Promise<{ lessonPlanId: string; plan: JSONLessonPlan }> {
-  // 1. Fetch student & learning engine analytics
-  const student = await prisma.student.findUnique({ where: { id: studentId } });
-  if (!student) throw new Error("Student not found");
+const GRADE_CONSTRAINTS: Record<string, string[]> = {
+  "2nd Class": ["Passive voice", "Subjunctive mood", "Negative exponents", "Abstract algebra"],
+  "3rd Class": ["Passive voice", "Subjunctive mood", "Trigonometry", "Nuclear physics"],
+  "4th Class": ["Passive voice", "Subjunctive mood", "Calculus", "Differential equations"],
+  "5th Class": ["Passive voice", "Subjunctive mood", "Calculus", "Organic chemistry"],
+};
 
+/**
+ * Pure TypeScript Deterministic Lesson Planner.
+ * Queries CurriculumMap.ts to decide what skills to teach next based on completed concepts and domain analytics (NO AI).
+ */
+export async function generateDeterministicLessonPlan(studentId: string): Promise<LessonPlan> {
+  const profile = await getExpandedStudentProfile(studentId);
   const domainAnalytics = await getStudentDomainAnalytics(studentId);
+  const gradeKey = profile.grade in GRADE_CONSTRAINTS ? profile.grade : "5th Class";
 
-  // Filter recommendations
-  const focusDomains = domainAnalytics.filter(
-    (d) => d.recommendation === "Increase difficulty" || d.recommendation === "Focus & Support" || d.recommendation === "Challenge"
-  );
+  // Pick deterministic theme based on student ID char codes + total XP
+  const themeIdx = (studentId.charCodeAt(studentId.length - 1) + profile.totalXP) % THEMES.length;
+  const theme = THEMES[themeIdx];
 
-  const systemPrompt = `You are an expert AI Curriculum Planner for primary school education.
-Your task is to analyze a student's Learning Engine analytics and recommendations to produce a structured JSON Lesson Plan.
-
-Output format MUST be a valid JSON object matching this schema:
-{
-  "title": "string",
-  "description": "string",
-  "focusDomains": ["string"],
-  "recommendedDifficulty": "string",
-  "learningObjectives": ["string"],
-  "plannedActivities": ["string"]
-}`;
-
-  const userPrompt = `Student Name: ${student.name}
-Grade Level: ${student.grade}
-Current XP: ${student.totalXP}
-Current Streak: ${student.currentStreak} Days
-
-Learning Engine Domain Analytics & Recommendations:
-${domainAnalytics
-  .map((d) => `- ${d.domain}: Accuracy=${d.averageAccuracy}%, Attempts=${d.attemptsCount}, Difficulty=${d.difficulty}, Rec=${d.recommendation} (${d.recReason || ""})`)
-  .join("\n")}
-
-Focus Priority Areas:
-${focusDomains.map((d) => `- ${d.domain} -> ${d.recommendation}`).join("\n")}
-
-Generate a target JSON Lesson Plan focusing on reinforcing weak areas and accelerating strong domains.`;
-
-  // 2. Call OpenAI and log prompt/response
-  const responseText = await callOpenAIAndLog({
-    service: "LessonPlanner",
-    studentId,
-    systemPrompt,
-    userPrompt,
-    jsonFormat: true,
+  // Build domain accuracy lookup
+  const domainAccMap: Record<string, number> = {};
+  domainAnalytics.forEach((d) => {
+    domainAccMap[d.domain.toLowerCase()] = d.averageAccuracy;
   });
 
-  let plan: JSONLessonPlan;
-  try {
-    plan = JSON.parse(responseText);
-  } catch {
-    throw new Error("Failed to parse JSON lesson plan from OpenAI");
-  }
+  const getDifficulty = (domainName: string, base: number): number => {
+    const acc = domainAccMap[domainName.toLowerCase()];
+    if (acc === undefined) return base;
+    if (acc < 50) return Math.max(3, base - 2); // Weak domain -> support
+    if (acc > 85) return Math.min(10, base + 2); // Strong domain -> challenge
+    return base;
+  };
 
-  // 3. Save LessonPlan to database
-  const createdPlan = await prisma.lessonPlan.create({
+  const constraints = GRADE_CONSTRAINTS[gradeKey] || GRADE_CONSTRAINTS["5th Class"];
+
+  // Query CurriculumMap.ts for next skills to teach per domain
+  const nextGrammarSkill = getNextSkillToTeach("Grammar", profile.completedConcepts, profile.grade);
+  const nextVocabSkill = getNextSkillToTeach("Vocabulary", profile.completedConcepts, profile.grade);
+  const nextMathSkill = getNextSkillToTeach("Maths", profile.completedConcepts, profile.grade);
+  const nextReadingSkill = getNextSkillToTeach("Reading", profile.completedConcepts, profile.grade);
+  const nextWritingSkill = getNextSkillToTeach("Writing", profile.completedConcepts, profile.grade);
+  const nextGeoSkill = getNextSkillToTeach("Geography", profile.completedConcepts, profile.grade);
+
+  const sections: LessonPlanSection[] = [
+    {
+      id: "sec_1",
+      title: `1. Grammar: ${nextGrammarSkill.name}`,
+      subject: "Grammar",
+      difficulty: getDifficulty("grammar", nextGrammarSkill.difficulty),
+      estimatedMinutes: 8,
+      skills: [nextGrammarSkill.name, ...nextGrammarSkill.prerequisites],
+      questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"],
+      questionCount: 2,
+      constraints,
+      teachingNotes: [nextGrammarSkill.description],
+      knowledgeGoals: [`Master ${nextGrammarSkill.name} with accuracy >= ${nextGrammarSkill.estimatedMasteryThreshold}%`],
+    },
+    {
+      id: "sec_2",
+      title: `2. Vocabulary: ${nextVocabSkill.name}`,
+      subject: "Vocabulary",
+      difficulty: getDifficulty("vocabulary", nextVocabSkill.difficulty),
+      estimatedMinutes: 7,
+      skills: [nextVocabSkill.name, "Context Clues", "Word-Definition Association"],
+      questionTypes: ["MATCHING"],
+      questionCount: 1, // 1 MATCHING question with 4-5 term pairs
+      constraints,
+      teachingNotes: [nextVocabSkill.description],
+      knowledgeGoals: [`Match definitions for ${nextVocabSkill.name}`],
+    },
+    {
+      id: "sec_3",
+      title: `3. Maths: ${nextMathSkill.name}`,
+      subject: "Maths",
+      difficulty: getDifficulty("maths", nextMathSkill.difficulty),
+      estimatedMinutes: 10,
+      skills: [nextMathSkill.name, "Real-world word problems", "Logical reasoning"],
+      questionTypes: ["NUMBER_INPUT", "MULTIPLE_CHOICE"],
+      questionCount: 2,
+      constraints: [...constraints, "Complex algebra"],
+      teachingNotes: [nextMathSkill.description],
+      knowledgeGoals: [`Solve multi-step problems involving ${nextMathSkill.name}`],
+    },
+    {
+      id: "sec_4",
+      title: `4. Reading: ${nextReadingSkill.name}`,
+      subject: "Reading",
+      difficulty: getDifficulty("reading", nextReadingSkill.difficulty),
+      estimatedMinutes: 10,
+      skills: [nextReadingSkill.name, "Textual inference", "Main idea identification"],
+      questionTypes: ["PARAGRAPH_ANSWER", "MULTIPLE_CHOICE"],
+      questionCount: 2,
+      constraints,
+      teachingNotes: [nextReadingSkill.description],
+      knowledgeGoals: [`Apply ${nextReadingSkill.name} to non-fiction reading passage`],
+      requiresPassage: true,
+    },
+    {
+      id: "sec_5",
+      title: `5. Physical Geography: ${nextGeoSkill.name}`,
+      subject: "Geography",
+      difficulty: getDifficulty("geography", nextGeoSkill.difficulty),
+      estimatedMinutes: 5,
+      skills: [nextGeoSkill.name, "Physical Earth Systems"],
+      questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"],
+      questionCount: 2,
+      constraints,
+      teachingNotes: [nextGeoSkill.description],
+      knowledgeGoals: [`Identify key features of ${nextGeoSkill.name}`],
+      isChallenge: true,
+    },
+    {
+      id: "sec_6",
+      title: `6. Super Challenge & Writing: ${nextWritingSkill.name}`,
+      subject: "Creative Writing",
+      difficulty: getDifficulty("creative writing", 9),
+      estimatedMinutes: 8,
+      skills: [nextWritingSkill.name, "Descriptive Writing", "Vocabulary Application"],
+      questionTypes: ["LONG_TEXT"],
+      questionCount: 1,
+      constraints,
+      teachingNotes: [nextWritingSkill.description],
+      knowledgeGoals: [`Synthesize learned skills into creative written expression for ${nextWritingSkill.name}`],
+      isSuperChallenge: true,
+    },
+  ];
+
+  const totalMins = sections.reduce((acc, s) => acc + s.estimatedMinutes, 0);
+  const overallDifficulty = Math.round(sections.reduce((acc, s) => acc + s.difficulty, 0) / sections.length);
+
+  const plan: LessonPlan = {
+    studentId: profile.id,
+    studentName: profile.name,
+    studentGrade: profile.grade,
+    theme,
+    targetDuration: `${totalMins} minutes`,
+    overallDifficulty,
+    sections,
+    createdAt: new Date(),
+  };
+
+  // Persist Lesson Plan to DB
+  const createdDbPlan = await prisma.lessonPlan.create({
     data: {
-      studentId,
-      title: plan.title || `Adaptive Lesson Plan for ${student.name}`,
-      description: plan.description || "AI-Generated Lesson Plan",
+      studentId: profile.id,
+      title: `${theme}: ${profile.grade} Curriculum Map Plan`,
+      description: `Deterministic ${totalMins} min lesson plan derived from CurriculumMap.ts.`,
       startDate: new Date(),
       endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       status: "ASSIGNED",
@@ -80,8 +168,6 @@ Generate a target JSON Lesson Plan focusing on reinforcing weak areas and accele
     },
   });
 
-  return {
-    lessonPlanId: createdPlan.id,
-    plan,
-  };
+  plan.id = createdDbPlan.id;
+  return plan;
 }

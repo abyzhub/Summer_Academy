@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateAILessonPlan } from "@/lib/services/lesson-planner.service";
-import { generateAIWorksheetFromLessonPlan } from "@/lib/services/worksheet-generator.service";
+import { generateDeterministicLessonPlan } from "@/lib/services/lesson-planner.service";
+import { generateAIWorksheetFromDeterministicPlan } from "@/lib/services/worksheet-generator.service";
 
 export async function POST(request: NextRequest) {
   try {
@@ -11,11 +11,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing required studentId parameter" }, { status: 400 });
     }
 
-    // 1. Generate AI Lesson Plan from Learning Engine analytics
-    const { plan } = await generateAILessonPlan(studentId);
+    // 1. Generate Deterministic Lesson Plan in pure TypeScript (NO LLM calls)
+    const plan = await generateDeterministicLessonPlan(studentId);
 
-    // 2. Generate AI Worksheet (returns HTML, Answer key, Rubric, Explanation)
-    const { aiWorksheetId, worksheet } = await generateAIWorksheetFromLessonPlan(studentId, plan);
+    // 2. Generate AI Worksheet using bounded per-section content generator & assembler
+    const { aiWorksheetId, worksheet } = await generateAIWorksheetFromDeterministicPlan(studentId, plan);
 
     return NextResponse.json({
       success: true,
