@@ -56,7 +56,7 @@ export async function generateAIWorksheetFromDeterministicPlan(
 
   const generatedSections: GeneratedSectionData[] = [];
   let mergedAnswerKey: Record<string, unknown> = {};
-  let mergedRubric: Record<string, any> = {};
+  let mergedRubric: Record<string, Record<string, unknown>> = {};
   let mergedExplanation: Record<string, string> = {};
 
   // Generate content for each section bounded strictly by its LessonPlanSection
@@ -88,10 +88,10 @@ export async function generateAIWorksheetFromDeterministicPlan(
       passage: sec.passage,
       isChallenge: sec.isChallenge,
       isSuperChallenge: sec.isSuperChallenge,
-      questions: sec.questions,
+      questions: sec.questions as unknown as AIWorksheetPayload["sections"][0]["questions"],
     })),
     answerKey: mergedAnswerKey,
-    rubric: mergedRubric,
+    rubric: mergedRubric as unknown as AIWorksheetPayload["rubric"],
     explanation: mergedExplanation,
   };
 
@@ -125,8 +125,7 @@ export async function generateAIWorksheetFromDeterministicPlan(
  * Uses 100% deterministic lesson planner under the hood.
  */
 export async function generateAIWorksheetFromLessonPlan(
-  studentId: string,
-  _legacyPlan?: any
+  studentId: string
 ): Promise<{ aiWorksheetId: string; worksheet: AIWorksheetPayload }> {
   const deterministicPlan = await generateDeterministicLessonPlan(studentId);
   return generateAIWorksheetFromDeterministicPlan(studentId, deterministicPlan);

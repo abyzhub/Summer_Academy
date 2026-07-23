@@ -1,6 +1,6 @@
 import { LessonPlan, LessonPlanSection } from "@/types/pipeline.types";
 import { ExpandedStudentProfile } from "./student-profile.service";
-import { SectionValidator, ValidationResult } from "./section-validator.service";
+import { SectionValidator } from "./section-validator.service";
 
 import { generateReadingSection } from "./generators/reading.generator";
 import { generateGrammarSection } from "./generators/grammar.generator";
@@ -20,9 +20,9 @@ export interface GeneratedSectionData {
   passage?: string;
   isChallenge?: boolean;
   isSuperChallenge?: boolean;
-  questions: Array<any>;
+  questions: Array<Record<string, unknown>>;
   answerKey: Record<string, unknown>;
-  rubric: Record<string, any>;
+  rubric: Record<string, Record<string, unknown>>;
   explanation: Record<string, string>;
 }
 
@@ -39,7 +39,6 @@ export async function generateSectionContent(
 ): Promise<GeneratedSectionData> {
   const maxAttempts = 3;
   let lastData: GeneratedSectionData | null = null;
-  let lastValidation: ValidationResult | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -75,7 +74,6 @@ export async function generateSectionContent(
 
       const validation = SectionValidator.validateSection(sec, data);
       lastData = data;
-      lastValidation = validation;
 
       if (validation.isValid) {
         return data;

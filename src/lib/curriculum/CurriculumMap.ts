@@ -329,7 +329,7 @@ export function getNextSkillToTeach(domain: string, completedConceptIds: string[
     return {
       id: `${domain.toLowerCase()}_default`,
       name: `${domain} Skill Application`,
-      domain: domain as any,
+      domain: domain as unknown as CurriculumSkill["domain"],
       grade,
       recommendedOrder: 1,
       prerequisites: [],

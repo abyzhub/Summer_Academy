@@ -1,30 +1,38 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Clock, Pause, Play } from "lucide-react";
 
 interface Props {
   onTimeChange?: (seconds: number) => void;
   isRunning?: boolean;
+  initialSeconds?: number;
 }
 
-export function TimerDisplay({ onTimeChange, isRunning = true }: Props) {
-  const [seconds, setSeconds] = useState(0);
+export function TimerDisplay({ onTimeChange, isRunning = true, initialSeconds = 0 }: Props) {
+  const [seconds, setSeconds] = useState(initialSeconds);
   const [paused, setPaused] = useState(!isRunning);
+
+  const onTimeChangeRef = useRef(onTimeChange);
+  useEffect(() => {
+    onTimeChangeRef.current = onTimeChange;
+  }, [onTimeChange]);
 
   useEffect(() => {
     if (paused) return;
 
     const interval = setInterval(() => {
-      setSeconds((prev) => {
-        const next = prev + 1;
-        if (onTimeChange) onTimeChange(next);
-        return next;
-      });
+      setSeconds((prev) => prev + 1);
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [paused, onTimeChange]);
+  }, [paused]);
+
+  useEffect(() => {
+    if (seconds > 0 && onTimeChangeRef.current) {
+      onTimeChangeRef.current(seconds);
+    }
+  }, [seconds]);
 
   const formatTime = (totalSec: number) => {
     const hrs = Math.floor(totalSec / 3600);
@@ -53,3 +61,4 @@ export function TimerDisplay({ onTimeChange, isRunning = true }: Props) {
     </div>
   );
 }
+

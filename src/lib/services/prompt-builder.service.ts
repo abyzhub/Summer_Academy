@@ -62,6 +62,12 @@ LESSON PLAN & SECTION CONSTRAINTS:
 SPECIALIZED GENERATION INSTRUCTIONS:
 ${generationInstructions}
 
+CRITICAL RULES FOR QUESTION PROMPTS:
+1. NEVER include the answer or target solution inside "text" or "template".
+2. DO NOT write completed sentences with answers like 'Fill in the blank: The answer is 180' in "text". Keep "text" as an unanswered problem.
+3. For FILL_IN_BLANK or NUMBER_INPUT, use "[blank1]" in template where the blank belongs. DO NOT put the answer inside "text" or "template".
+4. "pairs" is strictly for MATCHING questions. DO NOT attach "pairs" to writing, reading, math, or grammar questions.
+
 Return a valid JSON object matching this schema:
 {
   "sectionId": "${section.id}",

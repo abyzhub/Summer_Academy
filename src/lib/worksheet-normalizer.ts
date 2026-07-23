@@ -3,7 +3,7 @@ export function resolveTemplateBlanks(template: string, q: any): string {
   const type = (q.type as string) || "MULTIPLE_CHOICE";
   const blanks = (q.blanks as Array<Record<string, unknown>>) || [];
 
-  if (type === "FILL_IN_BLANK") {
+  if (type === "FILL_IN_BLANK" || type === "NUMBER_INPUT") {
     return template.replace(/\[blank\d*\]/gi, "_____").trim();
   }
 
@@ -20,54 +20,82 @@ export function resolveTemplateBlanks(template: string, q: any): string {
   if (Array.isArray(blanks) && blanks.length > 0) {
     blanks.forEach((b: Record<string, unknown>, idx: number) => {
       const tagRegex = new RegExp(`\\[blank${idx + 1}\\]|\\[blank\\]`, "gi");
-      const acceptableAnswers = Array.isArray(b.acceptableAnswers) ? b.acceptableAnswers : [];
-      const targetVal =
-        (b.word as string) ||
-        (b.term as string) ||
-        (b.target as string) ||
-        (b.correctAnswer as string) ||
-        (acceptableAnswers[0] as string) ||
-        null;
+      // ONLY replace if b.word or b.term is a vocabulary term (NOT the secret correctAnswer)
+      const targetVal = (b.word as string) || (b.term as string) || (b.target as string) || null;
 
-      if (targetVal && typeof targetVal === "string" && targetVal.trim().length > 0) {
+      if (targetVal && typeof targetVal === "string" && targetVal.trim().length > 0 && targetVal !== b.correctAnswer) {
         resolved = resolved.replace(tagRegex, targetVal.trim());
+      } else {
+        resolved = resolved.replace(tagRegex, "_____");
       }
     });
   }
 
   if (/\[blank\d*\]/i.test(resolved)) {
-    const fallbackVal = (q.correctAnswer as string) || (q.word as string) || (q.term as string);
-    if (fallbackVal && typeof fallbackVal === "string") {
-      resolved = resolved.replace(/\[blank\d*\]/gi, fallbackVal.trim());
-    } else {
-      resolved = resolved.replace(/\[blank\d*\]/gi, "_____");
-    }
+    resolved = resolved.replace(/\[blank\d*\]/gi, "_____");
   }
 
   return resolved.trim();
 }
 
+export function sanitizeQuestionTextFromAnswerLeak(text: string, q: any): string {
+  if (!text) return text;
+  let sanitized = text;
+
+  if (/\[blank\d*\]/i.test(sanitized)) {
+    sanitized = resolveTemplateBlanks(sanitized, q);
+  }
+
+  // If text contains "Fill in the blank:" or "There are <number>" where answer is written inline
+  const correctAnswer = (q?.correctAnswer as string) || "";
+  const blanks = Array.isArray(q?.blanks) ? q.blanks : [];
+  const blankAns = (blanks[0]?.correctAnswer as string) || "";
+  const targetAns = (correctAnswer || blankAns).trim();
+
+  if (targetAns && targetAns.length > 0) {
+    // If text contains "Fill in the blank: ... <targetAns>"
+    const fillInIndex = sanitized.indexOf("Fill in the blank:");
+    if (fillInIndex !== -1) {
+      const prefix = sanitized.substring(0, fillInIndex + "Fill in the blank:".length);
+      let suffix = sanitized.substring(fillInIndex + "Fill in the blank:".length);
+
+      // Replace targetAns or any literal answer value in suffix with _____
+      const escapedAns = targetAns.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const ansRegex = new RegExp(`\\b${escapedAns}\\b`, "gi");
+      if (ansRegex.test(suffix)) {
+        suffix = suffix.replace(ansRegex, "_____");
+      } else if (!suffix.includes("_____")) {
+        // Replace standalone numbers at end of suffix with _____
+        suffix = suffix.replace(/\b\d+\b/g, "_____");
+      }
+
+      sanitized = `${prefix}${suffix}`;
+    }
+  }
+
+  return sanitized;
+}
+
 export function normalizeQuestionText(q: any): string {
   if (!q) return "Question";
 
+  let rawText = "";
+
   if (q.text && typeof q.text === "string" && q.text.trim().length > 0) {
-    let t = q.text.trim();
-    if (/\[blank\d*\]/i.test(t)) {
-      t = resolveTemplateBlanks(t, q);
-    }
-    return t;
-  }
-  if (q.questionText && typeof q.questionText === "string" && q.questionText.trim().length > 0) {
-    return resolveTemplateBlanks(q.questionText.trim(), q);
-  }
-  if (q.prompt && typeof q.prompt === "string" && q.prompt.trim().length > 0) {
-    return resolveTemplateBlanks(q.prompt.trim(), q);
-  }
-  if (q.template && typeof q.template === "string" && q.template.trim().length > 0) {
+    rawText = q.text.trim();
+  } else if (q.questionText && typeof q.questionText === "string" && q.questionText.trim().length > 0) {
+    rawText = q.questionText.trim();
+  } else if (q.prompt && typeof q.prompt === "string" && q.prompt.trim().length > 0) {
+    rawText = q.prompt.trim();
+  } else if (q.template && typeof q.template === "string" && q.template.trim().length > 0) {
     if (q.type === "FILL_IN_BLANK") {
       return "Complete the sentence by filling in the blank:";
     }
-    return resolveTemplateBlanks(q.template.trim(), q);
+    rawText = q.template.trim();
+  }
+
+  if (rawText) {
+    return sanitizeQuestionTextFromAnswerLeak(rawText, q);
   }
 
   switch (q.type) {
@@ -206,6 +234,8 @@ export function normalizeQuestion<T = any>(q: T, answerKeyMap?: Record<string, a
         });
       }
     }
+  } else {
+    pairs = undefined;
   }
 
   // 3. Normalize ORDERING
@@ -215,6 +245,8 @@ export function normalizeQuestion<T = any>(q: T, answerKeyMap?: Record<string, a
         items = qObj.options as string[];
       }
     }
+  } else {
+    items = undefined;
   }
 
   return {

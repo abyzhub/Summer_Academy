@@ -27,7 +27,7 @@ export class SectionValidator {
 
     // 2. Question type check
     for (const q of data.questions) {
-      if (!sec.questionTypes.includes(q.type as any)) {
+      if (!(sec.questionTypes as string[]).includes(String(q.type))) {
         errors.push(`Section ${sec.id}: Question ${q.id} type '${q.type}' is not in allowed types [${sec.questionTypes.join(", ")}].`);
       }
     }
@@ -35,7 +35,8 @@ export class SectionValidator {
     // 3. Duplicate question prompt check
     const textSet = new Set<string>();
     for (const q of data.questions) {
-      const text = (q.text || q.template || "").trim().toLowerCase();
+      const qObj = q as Record<string, unknown>;
+      const text = String(qObj.text || qObj.template || "").trim().toLowerCase();
       if (text) {
         if (textSet.has(text)) {
           errors.push(`Section ${sec.id}: Duplicate question prompt found: "${text.substring(0, 30)}...".`);
@@ -60,8 +61,10 @@ export class SectionValidator {
 
     if (subj.includes("vocab") || sec.questionTypes.includes("MATCHING")) {
       for (const q of data.questions) {
-        if (q.type === "MATCHING") {
-          const pairs = q.pairs || (data as any).pairs || [];
+        const qObj = q as Record<string, unknown>;
+        const dataObj = data as unknown as Record<string, unknown>;
+        if (qObj.type === "MATCHING") {
+          const pairs = qObj.pairs || dataObj.pairs || [];
           if (!Array.isArray(pairs) || pairs.length < 3) {
             errors.push(`Vocabulary Section ${sec.id}: MATCHING question requires at least 3-4 term-definition pairs.`);
           }
@@ -71,8 +74,9 @@ export class SectionValidator {
 
     if (subj.includes("grammar") || sec.questionTypes.includes("FILL_IN_BLANK")) {
       for (const q of data.questions) {
-        if (q.type === "FILL_IN_BLANK") {
-          const template = q.template || "";
+        const qObj = q as Record<string, unknown>;
+        if (qObj.type === "FILL_IN_BLANK") {
+          const template = String(qObj.template || "");
           if (!/\[blank\d*\]/.test(template)) {
             errors.push(`Grammar Section ${sec.id}: FILL_IN_BLANK question missing '[blank1]' tag in template.`);
           }
