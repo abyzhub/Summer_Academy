@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStudentById, updateStudentTheme, updateStudentName } from "@/repositories/student.repository";
+import { getStudentById, updateStudentTheme, updateStudentProfile } from "@/repositories/student.repository";
 
 export async function GET(
   request: NextRequest,
@@ -25,16 +25,16 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { name } = body;
+    const { name, grade } = body;
 
     if (!name || typeof name !== "string" || !name.trim()) {
       return NextResponse.json({ error: "Invalid student nickname" }, { status: 400 });
     }
 
-    const updated = await updateStudentName(id, name.trim());
+    const updated = await updateStudentProfile(id, name.trim(), grade?.trim() || "2nd Class");
     return NextResponse.json(updated);
   } catch (error) {
-    const msg = error instanceof Error ? error.message : "Failed to update nickname";
+    const msg = error instanceof Error ? error.message : "Failed to update profile";
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

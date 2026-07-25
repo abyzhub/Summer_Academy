@@ -27,12 +27,11 @@ export function NumberInputQuestion({ question, value = "", onChange, disabled }
             <Hash className="h-4 w-4" />
           </div>
           <input
-            type="number"
-            step="any"
+            type="text"
             disabled={disabled}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="Type numeric answer..."
+            placeholder="Type answer (e.g. 3.5 or 3 hr 30 min)..."
             className="w-full pl-10 pr-16 py-3.5 rounded-xl border border-border focus:border-primary bg-background text-base font-bold text-foreground outline-none transition-all shadow-inner"
           />
           {question.unit && (

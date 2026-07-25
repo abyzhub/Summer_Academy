@@ -121,6 +121,91 @@ export function ParentDashboard({
   const [wsStatusMsg, setWsStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [settingsMsg, setSettingsMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  const [studentList, setStudentList] = useState<StudentStats[]>(students);
+  const [kidMsg, setKidMsg] = useState<{ id?: string; type: "success" | "error"; text: string } | null>(null);
+  const [isSavingKid, setIsSavingKid] = useState<Record<string, boolean>>({});
+  const [isCreatingKid, setIsCreatingKid] = useState(false);
+  const [newKidName, setNewKidName] = useState("");
+  const [newKidGrade, setNewKidGrade] = useState("2nd Class");
+
+  useEffect(() => {
+    setStudentList(students);
+  }, [students]);
+
+  const handleStudentChange = (id: string, field: "name" | "grade", val: string) => {
+    setStudentList((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, [field]: val } : s))
+    );
+  };
+
+  const handleSaveKid = async (id: string) => {
+    const kid = studentList.find((s) => s.id === id);
+    if (!kid) return;
+
+    setIsSavingKid((prev) => ({ ...prev, [id]: true }));
+    setKidMsg(null);
+
+    try {
+      const res = await fetch(`/api/students/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: kid.name, grade: kid.grade }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to update profile");
+      }
+
+      setKidMsg({ id, type: "success", text: `${kid.name}'s nickname & age group updated successfully!` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to save kid info";
+      setKidMsg({ id, type: "error", text: msg });
+    } finally {
+      setIsSavingKid((prev) => ({ ...prev, [id]: false }));
+    }
+  };
+
+  const handleCreateKid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newKidName.trim()) return;
+
+    setIsCreatingKid(true);
+    setKidMsg(null);
+
+    try {
+      const res = await fetch("/api/students", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newKidName.trim(), grade: newKidGrade }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to create kid profile");
+      }
+
+      const newStudent: StudentStats = {
+        id: data.id,
+        name: data.name,
+        grade: data.grade,
+        totalXP: data.totalXP || 0,
+        currentStreak: data.currentStreak || 0,
+        highestStreak: data.highestStreak || 0,
+        badgesCount: (data.badges || []).length,
+      };
+
+      setStudentList((prev) => [...prev, newStudent]);
+      setNewKidName("");
+      setKidMsg({ type: "success", text: `${newStudent.name}'s profile created successfully!` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to create kid";
+      setKidMsg({ type: "error", text: msg });
+    } finally {
+      setIsCreatingKid(false);
+    }
+  };
+
   // Populate initial analytics map from server props
   useEffect(() => {
     const initialMap: Record<string, DomainAnalyticItem[]> = {};
@@ -340,7 +425,7 @@ export function ParentDashboard({
   );
 
   // Active student stats & analytics
-  const activeStudent = students.find((s) => s.id === selectedStudentId) || students[0];
+  const activeStudent = studentList.find((s) => s.id === selectedStudentId) || studentList[0];
   const activeAnalytics = studentAnalyticsMap[activeStudent?.id || ""] || activeStudent?.analytics || [];
 
   // Weak & Strong Areas calculation
@@ -419,7 +504,7 @@ export function ParentDashboard({
   }
 
   // Sorted students for Leaderboard (by XP descending)
-  const leaderboardStudents = [...students].sort((a, b) => b.totalXP - a.totalXP);
+  const leaderboardStudents = [...studentList].sort((a, b) => b.totalXP - a.totalXP);
 
   return (
     <div className="space-y-8 pb-12 animate-fade-in">
@@ -514,7 +599,7 @@ export function ParentDashboard({
         <div className="flex items-center gap-3">
           <span className="text-xs font-bold text-muted-foreground">Select Active Student:</span>
           <div className="flex gap-2">
-            {students.map((student) => (
+            {studentList.map((student) => (
               <button
                 key={student.id}
                 onClick={() => setSelectedStudentId(student.id)}
@@ -702,7 +787,7 @@ export function ParentDashboard({
 
       {/* Tab 3: AI Worksheets & Approvals */}
       {activeTab === "ai-approval" && (
-        <ParentAIApproval students={students} />
+        <ParentAIApproval students={studentList} />
       )}
 
       {/* Tab 4: Analytics & Heatmap */}
@@ -978,118 +1063,262 @@ export function ParentDashboard({
 
       {/* Tab 6: Settings & Theme Selector */}
       {activeTab === "settings" && (
-        <div className="max-w-2xl mx-auto rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm space-y-8">
-          <div className="space-y-1">
-            <h2 className="text-xl font-title font-extrabold tracking-tight">System Configuration & Theme Selector</h2>
-            <p className="text-xs text-muted-foreground">Manage your parent PIN, system theme, and accent colors.</p>
-          </div>
-
-          {/* Theme & Palette Selector */}
-          <div className="space-y-4 border-b border-border pb-6">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-primary flex items-center gap-1.5">
-              <Palette className="h-4 w-4" />
-              Theme & Palette Selector
-            </h3>
-
-            {/* Light / Dark Mode Toggle */}
-            <div className="grid grid-cols-2 gap-3 max-w-sm">
-              <button
-                type="button"
-                onClick={() => setDark(false)}
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
-                  !isDark ? "border-primary bg-primary/10 text-primary shadow-xs font-black" : "border-border bg-secondary/30 text-muted-foreground"
-                }`}
-              >
-                <Sun className="h-4 w-4" />
-                Light Mode
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDark(true)}
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
-                  isDark ? "border-primary bg-primary/10 text-primary shadow-xs font-black" : "border-border bg-secondary/30 text-muted-foreground"
-                }`}
-              >
-                <Moon className="h-4 w-4" />
-                Dark Mode
-              </button>
+        <div className="max-w-2xl mx-auto space-y-6">
+          {/* Kids Configuration Section */}
+          <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm space-y-6">
+            <div className="space-y-1 border-b border-border pb-4">
+              <h2 className="text-xl font-title font-extrabold tracking-tight flex items-center gap-2 text-foreground">
+                <Sparkles className="h-5 w-5 text-primary" />
+                Kids Information & Age Groups (Max 2 Kids)
+              </h2>
+              <p className="text-xs text-muted-foreground">Configure nicknames and age groups / grade levels for your children.</p>
             </div>
 
-            {/* Accent Color Palette Switcher */}
-            <div className="space-y-2 pt-2">
-              <span className="text-xs font-bold text-muted-foreground block">Primary Color Accent:</span>
-              <div className="flex flex-wrap items-center gap-2.5">
-                {[
-                  { name: "blue", label: "Ocean Blue", bg: "bg-blue-500" },
-                  { name: "violet", label: "Royal Violet", bg: "bg-violet-500" },
-                  { name: "emerald", label: "Emerald Green", bg: "bg-emerald-500" },
-                  { name: "amber", label: "Golden Amber", bg: "bg-amber-500" },
-                ].map((c) => (
+            {kidMsg && (
+              <div className={`p-3 rounded-lg text-xs font-bold text-center ${
+                kidMsg.type === "success" ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20" : "bg-destructive/10 text-destructive border border-destructive/20"
+              }`}>
+                {kidMsg.text}
+              </div>
+            )}
+
+            <div className="space-y-5">
+              {studentList.map((kid, idx) => (
+                <div key={kid.id} className="p-4 rounded-xl border border-border/80 bg-secondary/20 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground font-black text-xs">
+                        #{idx + 1}
+                      </span>
+                      <h3 className="font-title font-extrabold text-sm text-foreground">{kid.name}&apos;s Profile</h3>
+                    </div>
+                    <span className="text-[10px] font-extrabold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20">
+                      {kid.totalXP} XP
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
+                    <div className="space-y-1">
+                      <label className="text-muted-foreground block text-[11px]">Nickname</label>
+                      <input
+                        type="text"
+                        required
+                        value={kid.name}
+                        onChange={(e) => handleStudentChange(kid.id, "name", e.target.value)}
+                        placeholder="Kid's Nickname..."
+                        className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-muted-foreground block text-[11px]">Age Group / Grade Level</label>
+                      <select
+                        value={kid.grade}
+                        onChange={(e) => handleStudentChange(kid.id, "grade", e.target.value)}
+                        className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold text-xs"
+                      >
+                        <option value="Junior Infants">Junior Infants (Age 4-5)</option>
+                        <option value="Senior Infants">Senior Infants (Age 5-6)</option>
+                        <option value="1st Class">1st Class (Age 6-7)</option>
+                        <option value="2nd Class">2nd Class (Age 7-8)</option>
+                        <option value="3rd Class">3rd Class (Age 8-9)</option>
+                        <option value="4th Class">4th Class (Age 9-10)</option>
+                        <option value="5th Class">5th Class (Age 10-11)</option>
+                        <option value="6th Class">6th Class (Age 11-12)</option>
+                        <option value="Grade 1">Grade 1</option>
+                        <option value="Grade 2">Grade 2</option>
+                        <option value="Grade 3">Grade 3</option>
+                        <option value="Grade 4">Grade 4</option>
+                        <option value="Grade 5">Grade 5</option>
+                        <option value="Grade 6">Grade 6</option>
+                      </select>
+                    </div>
+                  </div>
+
                   <button
-                    key={c.name}
                     type="button"
-                    onClick={() => setThemeColor(c.name as "blue" | "violet" | "emerald" | "amber")}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-extrabold transition-all ${
-                      themeColor === c.name ? "border-primary bg-primary/10 text-primary shadow-xs" : "border-border bg-secondary/30 text-muted-foreground"
-                    }`}
+                    disabled={isSavingKid[kid.id]}
+                    onClick={() => handleSaveKid(kid.id)}
+                    className="w-full sm:w-auto px-4 py-2 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground font-black text-xs shadow-xs transition-all flex items-center justify-center gap-1.5"
                   >
-                    <div className={`h-3.5 w-3.5 rounded-full ${c.bg}`} />
-                    {c.label}
+                    <Check className="h-3.5 w-3.5" />
+                    {isSavingKid[kid.id] ? "Saving..." : "Save Kid Info"}
                   </button>
-                ))}
+                </div>
+              ))}
+
+              {studentList.length < 2 && (
+                <form onSubmit={handleCreateKid} className="p-4 rounded-xl border border-dashed border-primary/40 bg-primary/5 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Plus className="h-4 w-4 text-primary" />
+                    <h3 className="font-title font-extrabold text-sm text-foreground">Add 2nd Kid Profile</h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
+                    <div className="space-y-1">
+                      <label className="text-muted-foreground block text-[11px]">Nickname</label>
+                      <input
+                        type="text"
+                        required
+                        value={newKidName}
+                        onChange={(e) => setNewKidName(e.target.value)}
+                        placeholder="2nd Kid Nickname..."
+                        className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-muted-foreground block text-[11px]">Age Group / Grade Level</label>
+                      <select
+                        value={newKidGrade}
+                        onChange={(e) => setNewKidGrade(e.target.value)}
+                        className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold text-xs"
+                      >
+                        <option value="Junior Infants">Junior Infants (Age 4-5)</option>
+                        <option value="Senior Infants">Senior Infants (Age 5-6)</option>
+                        <option value="1st Class">1st Class (Age 6-7)</option>
+                        <option value="2nd Class">2nd Class (Age 7-8)</option>
+                        <option value="3rd Class">3rd Class (Age 8-9)</option>
+                        <option value="4th Class">4th Class (Age 9-10)</option>
+                        <option value="5th Class">5th Class (Age 10-11)</option>
+                        <option value="6th Class">6th Class (Age 11-12)</option>
+                        <option value="Grade 1">Grade 1</option>
+                        <option value="Grade 2">Grade 2</option>
+                        <option value="Grade 3">Grade 3</option>
+                        <option value="Grade 4">Grade 4</option>
+                        <option value="Grade 5">Grade 5</option>
+                        <option value="Grade 6">Grade 6</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isCreatingKid}
+                    className="w-full sm:w-auto px-4 py-2 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground font-black text-xs shadow-xs transition-all flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {isCreatingKid ? "Creating..." : "Create 2nd Kid Profile"}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+
+          {/* System Configuration & Theme Selector */}
+          <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm space-y-8">
+            <div className="space-y-1">
+              <h2 className="text-xl font-title font-extrabold tracking-tight">System Configuration & Theme Selector</h2>
+              <p className="text-xs text-muted-foreground">Manage your parent PIN, system theme, and accent colors.</p>
+            </div>
+
+            {/* Theme & Palette Selector */}
+            <div className="space-y-4 border-b border-border pb-6">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                <Palette className="h-4 w-4" />
+                Theme & Palette Selector
+              </h3>
+
+              {/* Light / Dark Mode Toggle */}
+              <div className="grid grid-cols-2 gap-3 max-w-sm">
+                <button
+                  type="button"
+                  onClick={() => setDark(false)}
+                  className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
+                    !isDark ? "border-primary bg-primary/10 text-primary shadow-xs font-black" : "border-border bg-secondary/30 text-muted-foreground"
+                  }`}
+                >
+                  <Sun className="h-4 w-4" />
+                  Light Mode
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDark(true)}
+                  className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
+                    isDark ? "border-primary bg-primary/10 text-primary shadow-xs font-black" : "border-border bg-secondary/30 text-muted-foreground"
+                  }`}
+                >
+                  <Moon className="h-4 w-4" />
+                  Dark Mode
+                </button>
+              </div>
+
+              {/* Accent Color Palette Switcher */}
+              <div className="space-y-2 pt-2">
+                <span className="text-xs font-bold text-muted-foreground block">Primary Color Accent:</span>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {[
+                    { name: "blue", label: "Ocean Blue", bg: "bg-blue-500" },
+                    { name: "violet", label: "Royal Violet", bg: "bg-violet-500" },
+                    { name: "emerald", label: "Emerald Green", bg: "bg-emerald-500" },
+                    { name: "amber", label: "Golden Amber", bg: "bg-amber-500" },
+                  ].map((c) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      onClick={() => setThemeColor(c.name as "blue" | "violet" | "emerald" | "amber")}
+                      className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-extrabold transition-all ${
+                        themeColor === c.name ? "border-primary bg-primary/10 text-primary shadow-xs" : "border-border bg-secondary/30 text-muted-foreground"
+                      }`}
+                    >
+                      <div className={`h-3.5 w-3.5 rounded-full ${c.bg}`} />
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
+
+            {/* System Settings Form */}
+            {settingsMsg && (
+              <div className={`p-3 rounded-lg text-xs font-bold text-center ${
+                settingsMsg.type === "success" ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20" : "bg-destructive/10 text-destructive border border-destructive/20"
+              }`}>
+                {settingsMsg.text}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveSettings} className="space-y-4 text-xs font-bold">
+              <div className="space-y-1">
+                <label className="text-muted-foreground block">System Name</label>
+                <input
+                  type="text"
+                  value={settings.systemName}
+                  onChange={(e) => setSettings({ ...settings, systemName: e.target.value })}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-muted-foreground block">Parent PIN (4 Digits)</label>
+                <input
+                  type="password"
+                  maxLength={4}
+                  value={settings.parentPin}
+                  onChange={(e) => setSettings({ ...settings, parentPin: e.target.value })}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary tracking-widest font-mono text-center text-sm"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <span className="text-foreground">Enable Audio Synthesizer</span>
+                <input
+                  type="checkbox"
+                  checked={settings.volumeEnabled}
+                  onChange={(e) => setSettings({ ...settings, volumeEnabled: e.target.checked })}
+                  className="h-4 w-4 rounded accent-primary cursor-pointer"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-primary hover:bg-primary/95 text-primary-foreground font-black shadow-md transition-all mt-4 text-sm"
+              >
+                Save Parent Settings
+              </button>
+            </form>
           </div>
-
-          {/* System Settings Form */}
-          {settingsMsg && (
-            <div className={`p-3 rounded-lg text-xs font-bold text-center ${
-              settingsMsg.type === "success" ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20" : "bg-destructive/10 text-destructive border border-destructive/20"
-            }`}>
-              {settingsMsg.text}
-            </div>
-          )}
-
-          <form onSubmit={handleSaveSettings} className="space-y-4 text-xs font-bold">
-            <div className="space-y-1">
-              <label className="text-muted-foreground block">System Name</label>
-              <input
-                type="text"
-                value={settings.systemName}
-                onChange={(e) => setSettings({ ...settings, systemName: e.target.value })}
-                className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-muted-foreground block">Parent PIN (4 Digits)</label>
-              <input
-                type="password"
-                maxLength={4}
-                value={settings.parentPin}
-                onChange={(e) => setSettings({ ...settings, parentPin: e.target.value })}
-                className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary tracking-widest font-mono text-center text-sm"
-              />
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-foreground">Enable Audio Synthesizer</span>
-              <input
-                type="checkbox"
-                checked={settings.volumeEnabled}
-                onChange={(e) => setSettings({ ...settings, volumeEnabled: e.target.checked })}
-                className="h-4 w-4 rounded accent-primary cursor-pointer"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-primary hover:bg-primary/95 text-primary-foreground font-black shadow-md transition-all mt-4 text-sm"
-            >
-              Save Parent Settings
-            </button>
-          </form>
         </div>
       )}
     </div>

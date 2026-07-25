@@ -53,10 +53,50 @@ export async function getStudentById(id: string) {
   });
 }
 
+export async function updateStudentProfile(studentId: string, name: string, grade: string) {
+  return prisma.student.update({
+    where: { id: studentId },
+    data: {
+      name: name.trim(),
+      grade: grade.trim(),
+    },
+    include: {
+      theme: true,
+      badges: true,
+    },
+  });
+}
+
 export async function updateStudentName(studentId: string, name: string) {
   return prisma.student.update({
     where: { id: studentId },
     data: { name },
+  });
+}
+
+export async function createStudent(name: string, grade: string) {
+  const existingCount = await prisma.student.count();
+  if (existingCount >= 2) {
+    throw new Error("Maximum of 2 kids profiles allowed.");
+  }
+
+  return prisma.student.create({
+    data: {
+      name: name.trim(),
+      grade: grade.trim(),
+      totalXP: 0,
+      theme: {
+        create: {
+          primaryColor: existingCount === 0 ? "blue" : "violet",
+          isDark: false,
+          fontPreference: "Inter",
+        },
+      },
+    },
+    include: {
+      theme: true,
+      badges: true,
+    },
   });
 }
 
