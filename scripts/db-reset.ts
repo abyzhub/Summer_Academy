@@ -15,7 +15,23 @@ async function main() {
   await prisma.lessonPlan.deleteMany();
   await prisma.skillProgress.deleteMany();
 
-  console.log("✅ Cleared all past attempts, answers, analytics, lesson plans, and AI worksheets.");
+  // Delete custom/old assigned worksheets and questions except default core seeds
+  await prisma.question.deleteMany({
+    where: {
+      worksheetId: {
+        notIn: ["ws_summer_mastery_5th", "ws_junior_explorer_2nd"],
+      },
+    },
+  });
+  await prisma.worksheet.deleteMany({
+    where: {
+      id: {
+        notIn: ["ws_summer_mastery_5th", "ws_junior_explorer_2nd"],
+      },
+    },
+  });
+
+  console.log("✅ Cleared all past attempts, custom assigned worksheets, analytics, lesson plans, and AI worksheets.");
 
   // 2. Reset student XP, streaks, and disconnect all badges
   const students = await prisma.student.findMany();
