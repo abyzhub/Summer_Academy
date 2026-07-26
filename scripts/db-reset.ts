@@ -1,0 +1,47 @@
+import { PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+async function main() {
+  console.log("🧹 Starting database cleanup (clearing all past assignments, attempts, scores, and analytics)...");
+
+  // 1. Delete all attempts, answers, XP events, analytics, lesson plans, AI worksheets, and AI logs
+  await prisma.answer.deleteMany();
+  await prisma.worksheetAttempt.deleteMany();
+  await prisma.xPEvent.deleteMany();
+  await prisma.domainAnalytics.deleteMany();
+  await prisma.aIWorksheet.deleteMany();
+  await prisma.aILog.deleteMany();
+  await prisma.lessonPlan.deleteMany();
+  await prisma.skillProgress.deleteMany();
+
+  console.log("✅ Cleared all past attempts, answers, analytics, lesson plans, and AI worksheets.");
+
+  // 2. Reset student XP, streaks, and disconnect all badges
+  const students = await prisma.student.findMany();
+  for (const s of students) {
+    await prisma.student.update({
+      where: { id: s.id },
+      data: {
+        totalXP: 0,
+        currentStreak: 0,
+        highestStreak: 0,
+        badges: {
+          set: [], // Disconnect all earned badges
+        },
+      },
+    });
+  }
+
+  console.log(`✅ Reset XP, streaks, and badges for ${students.length} student profile(s).`);
+  console.log("✨ Database cleanup complete! The kids now have a fresh start.");
+}
+
+main()
+  .catch((e) => {
+    console.error("❌ Reset error:", e);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
