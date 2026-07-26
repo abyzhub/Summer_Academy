@@ -31,14 +31,40 @@ An interactive, gamified, child-safe learning platform designed for primary scho
 
 ---
 
-## ⚡ One-Command Quickstart
+## ⚡ Quickstart & Initial Setup
+
+### 1. Fresh Clone & Setup
+When cloning the repository for the first time, run the automated setup command to initialize your local SQLite database and populate default student profiles (*Dr. Dang*, *Jiggly Poo*), badges, skills, and worksheets:
 
 ```bash
-# 1. Install dependencies & start dev server
-npm install && npm run dev
+# Install dependencies
+npm install
+
+# Initialize & seed local SQLite database
+npm run setup
+
+# Start dev server (network-enabled for kids' tablets on local Wi-Fi)
+npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000) or your local network IP (e.g. `http://192.168.x.x:3000`) in the browser.
+
+---
+
+## 🛡️ Local Database Backups & Restore
+
+Your local database (`prisma/dev.db`) contains runtime student progress, XP, streaks, and completed worksheets. To keep your data safe and untracked by Git:
+
+```bash
+# Create a timestamped local backup snapshot
+npm run db:backup
+
+# Restore the latest backup snapshot
+npm run db:restore
+```
+
+- Backups are saved safely to `prisma/backups/` (ignored by Git).
+- Git will **never** overwrite or touch your local database.
 
 ---
 
