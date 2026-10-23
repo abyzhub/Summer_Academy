@@ -322,18 +322,24 @@ export function getSkillsForDomain(domain: string, grade: string = "5th Class"):
 /**
  * Deterministically decides the NEXT skill to teach in a domain based on completed concept IDs.
  */
+export function getCurriculumSkillById(id: string): CurriculumSkill | undefined {
+  return CURRICULUM_MAP.find((s) => s.id === id);
+}
+
 export function getNextSkillToTeach(domain: string, completedConceptIds: string[], grade: string = "5th Class"): CurriculumSkill {
   const domainSkills = getSkillsForDomain(domain, grade);
   if (domainSkills.length === 0) {
-    // Fallback default skill
+    // Fallback default skill, pitched at the student's grade (the map currently only details 5th Class)
+    const gradeNumber = parseInt(grade, 10);
+    const fallbackDifficulty = Number.isFinite(gradeNumber) ? Math.min(6, Math.max(2, gradeNumber + 1)) : 5;
     return {
       id: `${domain.toLowerCase()}_default`,
-      name: `${domain} Skill Application`,
+      name: `${grade} ${domain} Skill Application`,
       domain: domain as unknown as CurriculumSkill["domain"],
       grade,
       recommendedOrder: 1,
       prerequisites: [],
-      difficulty: 6,
+      difficulty: fallbackDifficulty,
       estimatedMasteryThreshold: 80,
       description: `Core ${domain} skill application.`,
     };
@@ -344,7 +350,7 @@ export function getNextSkillToTeach(domain: string, completedConceptIds: string[
     const isCompleted = completedConceptIds.includes(skill.id) || completedConceptIds.includes(skill.name);
     if (!isCompleted) {
       const prereqsMet = skill.prerequisites.every(
-        (pId) => completedConceptIds.includes(pId) || completedConceptIds.some((c) => c.toLowerCase().includes(pId))
+        (pId) => completedConceptIds.includes(pId)
       );
       if (prereqsMet || skill.prerequisites.length === 0) {
         return skill;

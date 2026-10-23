@@ -1,52 +1,21 @@
-"use client";
-
-import React, { useState, useEffect } from "react";
+import React from "react";
 import Link from "next/link";
 import { Play, RotateCcw } from "lucide-react";
 
 interface Props {
   studentId: string;
-}
-
-export function ResumeSessionBanner({ studentId }: Props) {
-  const [activeDraft, setActiveDraft] = useState<{
+  draft: {
     worksheetId: string;
     title: string;
     progressPct: number;
-    updatedAt?: string;
-  } | null>(null);
+    isRetake: boolean;
+  } | null;
+}
 
-  useEffect(() => {
-    try {
-      // Find any draft key matching worksheet_draft_${studentId}_*
-      const prefix = `worksheet_draft_${studentId}_`;
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith(prefix)) {
-          const raw = localStorage.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            const worksheetId = key.replace(prefix, "");
-            const answers = parsed.answers || {};
-            const totalKeys = Object.keys(answers).length;
-            const progressPct = Math.min(95, Math.max(15, totalKeys * 20));
+export function ResumeSessionBanner({ studentId, draft }: Props) {
+  if (!draft) return null;
 
-            setActiveDraft({
-              worksheetId,
-              title: parsed.title || "Previous Active Quest",
-              progressPct,
-              updatedAt: parsed.updatedAt,
-            });
-            break;
-          }
-        }
-      }
-    } catch {
-      // Ignore read error
-    }
-  }, [studentId]);
-
-  if (!activeDraft) return null;
+  const href = `/student/${studentId}/worksheet/${draft.worksheetId}${draft.isRetake ? "?mode=retake" : ""}`;
 
   return (
     <div className="p-5 rounded-2xl border-2 border-primary/40 bg-gradient-to-r from-primary/10 via-primary/5 to-card shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-scale-up">
@@ -59,15 +28,15 @@ export function ResumeSessionBanner({ studentId }: Props) {
             <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-primary/20 text-primary border border-primary/30">
               UNFINISHED QUEST DRAFT
             </span>
-            <span className="text-xs font-extrabold text-emerald-500">Progress: {activeDraft.progressPct}%</span>
+            <span className="text-xs font-extrabold text-emerald-500">Progress: {draft.progressPct}%</span>
           </div>
-          <h3 className="text-base font-title font-extrabold text-foreground">Continue Previous Worksheet</h3>
+          <h3 className="text-base font-title font-extrabold text-foreground">Continue {draft.title}</h3>
           <p className="text-xs text-muted-foreground font-medium">Resume right where you left off with timer and answers restored!</p>
         </div>
       </div>
 
       <Link
-        href={`/student/${studentId}/worksheet/${activeDraft.worksheetId}`}
+        href={href}
         className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-primary hover:bg-primary/95 text-primary-foreground font-black text-xs shadow-md transition-all active:scale-95 shrink-0"
       >
         <Play className="h-4 w-4 fill-primary-foreground" />

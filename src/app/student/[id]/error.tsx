@@ -23,7 +23,7 @@ export default function StudentErrorBoundary({
           </span>
           <h1 className="text-2xl font-title font-black text-foreground">Don&apos;t Worry, Your Work is Safe!</h1>
           <p className="text-xs text-muted-foreground font-medium">
-            We ran into a little issue loading this page. All your answers are saved safely in your browser!
+            We ran into a little issue loading this page. Your answers are saved automatically as you go!
           </p>
         </div>
 

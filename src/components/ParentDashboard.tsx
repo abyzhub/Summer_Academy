@@ -29,6 +29,7 @@ import { SkillRadarChart } from "@/components/parent/SkillRadarChart";
 import { ActivityHeatmap } from "@/components/parent/ActivityHeatmap";
 import { ExportReportModal } from "@/components/parent/ExportReportModal";
 import { useTheme } from "@/components/ThemeProvider";
+import { useRouter } from "next/navigation";
 
 interface StudentStats {
   id: string;
@@ -62,7 +63,8 @@ interface AttemptItem {
 }
 
 interface SettingsConfig {
-  parentPin: string;
+  /** New PIN to set; empty means keep the current one (the existing PIN is never sent to the browser) */
+  newPin: string;
   systemName: string;
   systemTheme: string;
   volumeEnabled: boolean;
@@ -74,6 +76,24 @@ interface ParentDashboardProps {
   students: StudentStats[];
   initialWorksheets: WorksheetItem[];
   recentAttempts: AttemptItem[];
+  activityAttempts: Array<{ completedAt: string; score: number; totalQuestions: number }>;
+}
+
+function buildAnalyticsMap(students: StudentStats[]): Record<string, DomainAnalyticItem[]> {
+  const map: Record<string, DomainAnalyticItem[]> = {};
+  students.forEach((s) => {
+    if (s.analytics) map[s.id] = s.analytics;
+  });
+  return map;
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 export function ParentDashboard({
@@ -81,14 +101,13 @@ export function ParentDashboard({
   students,
   initialWorksheets,
   recentAttempts,
+  activityAttempts,
 }: ParentDashboardProps) {
-  const [isVerified, setIsVerified] = useState(false);
-  const [pinInput, setPinInput] = useState("");
-  const [pinError, setPinError] = useState<string | null>(null);
-
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<"overview" | "learning" | "ai-approval" | "worksheets" | "analytics" | "settings">("overview");
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || "");
-  const [studentAnalyticsMap, setStudentAnalyticsMap] = useState<Record<string, DomainAnalyticItem[]>>({});
+  // Seeded from server props so the first render doesn't refetch analytics the server already sent
+  const [studentAnalyticsMap, setStudentAnalyticsMap] = useState<Record<string, DomainAnalyticItem[]>>(() => buildAnalyticsMap(students));
 
   const [settings, setSettings] = useState<SettingsConfig>(initialSettings);
   const [worksheets, setWorksheets] = useState<WorksheetItem[]>(initialWorksheets);
@@ -208,18 +227,14 @@ export function ParentDashboard({
 
   // Populate initial analytics map from server props
   useEffect(() => {
-    const initialMap: Record<string, DomainAnalyticItem[]> = {};
-    students.forEach((s) => {
-      if (s.analytics) initialMap[s.id] = s.analytics;
-    });
-    setStudentAnalyticsMap(initialMap);
+    setStudentAnalyticsMap(buildAnalyticsMap(students));
   }, [students]);
 
-  // Fetch domain analytics for selected student if missing
+  // Fetch domain analytics for selected student if missing (e.g. a profile created on this page)
   useEffect(() => {
     if (selectedStudentId && !studentAnalyticsMap[selectedStudentId]) {
       fetch(`/api/students/${selectedStudentId}/analytics`)
-        .then((res) => res.json())
+        .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (Array.isArray(data)) {
             setStudentAnalyticsMap((prev) => ({
@@ -231,41 +246,6 @@ export function ParentDashboard({
         .catch(console.error);
     }
   }, [selectedStudentId, studentAnalyticsMap]);
-
-  // PIN Verification
-  const handlePinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPinError(null);
-
-    try {
-      const res = await fetch("/api/parent/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: pinInput }),
-      });
-      const data = await res.json();
-      if (data.isValid) {
-        setIsVerified(true);
-      } else {
-        setPinError("Incorrect PIN. Please try again.");
-        setPinInput("");
-      }
-    } catch (err) {
-      console.error("PIN verification error:", err);
-      setPinError("Verification error. Try again.");
-    }
-  };
-
-  const handleKeypadClick = (num: string) => {
-    setPinError(null);
-    if (pinInput.length < 4) {
-      setPinInput((prev) => prev + num);
-    }
-  };
-
-  const handleKeypadClear = () => {
-    setPinInput("");
-  };
 
   const handleAddQuestionRow = () => {
     setNewQuestions((prev) => [
@@ -291,7 +271,7 @@ export function ParentDashboard({
       const copy = [...prev];
       const opts = [...copy[qIdx].options];
       opts[optIdx] = val;
-      copy[qIdx].options = opts;
+      copy[qIdx] = { ...copy[qIdx], options: opts };
       return copy;
     });
   };
@@ -387,7 +367,7 @@ export function ParentDashboard({
     e.preventDefault();
     setSettingsMsg(null);
 
-    if (settings.parentPin.length !== 4 || isNaN(Number(settings.parentPin))) {
+    if (settings.newPin !== "" && !/^\d{4}$/.test(settings.newPin)) {
       setSettingsMsg({ type: "error", text: "PIN must be exactly 4 digits" });
       return;
     }
@@ -400,9 +380,11 @@ export function ParentDashboard({
       });
 
       if (res.ok) {
+        setSettings((prev) => ({ ...prev, newPin: "" }));
         setSettingsMsg({ type: "success", text: "Settings saved successfully!" });
       } else {
-        setSettingsMsg({ type: "error", text: "Failed to update settings" });
+        const data = await res.json().catch(() => ({}));
+        setSettingsMsg({ type: "error", text: data.error || "Failed to update settings" });
       }
     } catch (err) {
       console.error("Save settings error:", err);
@@ -432,77 +414,6 @@ export function ParentDashboard({
   const strongAreas = activeAnalytics.filter((a) => a.averageAccuracy >= 80 && a.attemptsCount > 0);
   const weakAreas = activeAnalytics.filter((a) => a.averageAccuracy < 65 && a.attemptsCount > 0);
 
-  // PIN Gate Screen
-  if (!isVerified) {
-    return (
-      <div className="flex items-center justify-center py-10 sm:py-16 md:py-24 max-w-sm mx-auto animate-fade-in">
-        <div className="w-full rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-lg text-center space-y-6">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-destructive/10 text-destructive border border-destructive/20 shadow-sm">
-            <Lock className="h-6 w-6" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="text-xl font-title font-extrabold tracking-tight">Parent Dashboard Gate</h2>
-            <p className="text-xs text-muted-foreground">Enter your 4-digit PIN to access supervisor settings.</p>
-          </div>
-
-          <form onSubmit={handlePinSubmit} className="space-y-6">
-            <div className="flex justify-center gap-4 py-2">
-              {[0, 1, 2, 3].map((idx) => (
-                <div
-                  key={idx}
-                  className={`h-4 w-4 rounded-full border transition-all ${
-                    pinInput.length > idx ? "bg-primary border-primary scale-110" : "border-border bg-secondary"
-                  }`}
-                />
-              ))}
-            </div>
-
-            {pinError && (
-              <div className="flex items-center gap-1.5 justify-center text-xs font-bold text-destructive">
-                <AlertCircle className="h-3.5 w-3.5" />
-                <span>{pinError}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-3 max-w-[240px] mx-auto">
-              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  onClick={() => handleKeypadClick(num)}
-                  className="h-12 w-12 rounded-xl bg-secondary/80 hover:bg-secondary border border-border text-sm font-black active:scale-95 transition-all"
-                >
-                  {num}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={handleKeypadClear}
-                className="h-12 w-12 rounded-xl bg-secondary/40 text-muted-foreground hover:text-foreground text-xs font-bold active:scale-95 transition-all"
-              >
-                Clear
-              </button>
-              <button
-                type="button"
-                onClick={() => handleKeypadClick("0")}
-                className="h-12 w-12 rounded-xl bg-secondary/80 hover:bg-secondary border border-border text-sm font-black active:scale-95 transition-all"
-              >
-                0
-              </button>
-              <button
-                type="submit"
-                disabled={pinInput.length !== 4}
-                className="h-12 w-12 rounded-xl bg-primary disabled:opacity-40 text-primary-foreground text-xs font-black active:scale-95 transition-all flex items-center justify-center"
-              >
-                <Check className="h-5 w-5" />
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
   // Sorted students for Leaderboard (by XP descending)
   const leaderboardStudents = [...studentList].sort((a, b) => b.totalXP - a.totalXP);
 
@@ -528,6 +439,17 @@ export function ParentDashboard({
             Supervisor Mode
           </span>
           <h1 className="text-3xl font-title font-extrabold tracking-tight mt-1">Parent Command Center</h1>
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch("/api/parent/verify", { method: "DELETE" }).catch(() => {});
+              router.refresh();
+            }}
+            className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-destructive"
+          >
+            <Lock className="h-3 w-3" />
+            Lock dashboard
+          </button>
         </div>
 
         {/* Tab switchers */}
@@ -795,7 +717,7 @@ export function ParentDashboard({
         <div className="space-y-8">
           {/* 30-Day Activity Heatmap */}
           <section className="p-6 rounded-2xl border border-border bg-card shadow-sm space-y-4">
-            <ActivityHeatmap attempts={recentAttempts as unknown as Array<{ completedAt: string | Date; score: number; totalQuestions: number }>} daysCount={30} />
+            <ActivityHeatmap attempts={activityAttempts} daysCount={30} />
           </section>
 
           {/* Search History & Recent Attempts Log */}
@@ -1031,7 +953,7 @@ export function ParentDashboard({
                             isOpen: true,
                             mode: "worksheet",
                             worksheetTitle: ws.title,
-                            worksheetContent: `<div className="space-y-4"><h2>${ws.title}</h2><p>${ws.description}</p><p>Questions Count: ${ws.questionsCount}</p></div>`,
+                            worksheetContent: `<div class="space-y-4"><h2>${escapeHtml(ws.title)}</h2><p>${escapeHtml(ws.description)}</p><p>Questions Count: ${ws.questionsCount}</p></div>`,
                           })
                         }
                         className="text-muted-foreground hover:text-foreground p-1 transition-colors"
@@ -1291,12 +1213,14 @@ export function ParentDashboard({
               </div>
 
               <div className="space-y-1">
-                <label className="text-muted-foreground block">Parent PIN (4 Digits)</label>
+                <label className="text-muted-foreground block">New Parent PIN (4 digits, leave blank to keep current)</label>
                 <input
                   type="password"
+                  inputMode="numeric"
                   maxLength={4}
-                  value={settings.parentPin}
-                  onChange={(e) => setSettings({ ...settings, parentPin: e.target.value })}
+                  autoComplete="new-password"
+                  value={settings.newPin}
+                  onChange={(e) => setSettings({ ...settings, newPin: e.target.value.replace(/\D/g, "") })}
                   className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary tracking-widest font-mono text-center text-sm"
                 />
               </div>

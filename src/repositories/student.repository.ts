@@ -53,12 +53,13 @@ export async function getStudentById(id: string) {
   });
 }
 
-export async function updateStudentProfile(studentId: string, name: string, grade: string) {
+/** Updates the nickname, and the grade only when one is given (renaming must never reset the grade). */
+export async function updateStudentProfile(studentId: string, name: string, grade?: string) {
   return prisma.student.update({
     where: { id: studentId },
     data: {
       name: name.trim(),
-      grade: grade.trim(),
+      ...(grade ? { grade: grade.trim() } : {}),
     },
     include: {
       theme: true,
@@ -74,30 +75,35 @@ export async function updateStudentName(studentId: string, name: string) {
   });
 }
 
-export async function createStudent(name: string, grade: string) {
-  const existingCount = await prisma.student.count();
-  if (existingCount >= 2) {
-    throw new Error("Maximum of 2 kids profiles allowed.");
-  }
+export class StudentLimitError extends Error {}
 
-  return prisma.student.create({
-    data: {
-      name: name.trim(),
-      grade: grade.trim(),
-      totalXP: 0,
-      theme: {
-        create: {
-          primaryColor: existingCount === 0 ? "blue" : "violet",
-          isDark: false,
-          fontPreference: "Inter",
+export async function createStudent(name: string, grade: string) {
+  // Count and create in one serializable transaction so two concurrent requests can't both pass the limit
+  return prisma.$transaction(async (tx) => {
+    const existingCount = await tx.student.count();
+    if (existingCount >= 2) {
+      throw new StudentLimitError("Maximum of 2 kids profiles allowed.");
+    }
+
+    return tx.student.create({
+      data: {
+        name: name.trim(),
+        grade: grade.trim(),
+        totalXP: 0,
+        theme: {
+          create: {
+            primaryColor: existingCount === 0 ? "blue" : "violet",
+            isDark: false,
+            fontPreference: "Inter",
+          },
         },
       },
-    },
-    include: {
-      theme: true,
-      badges: true,
-    },
-  });
+      include: {
+        theme: true,
+        badges: true,
+      },
+    });
+  }, { isolationLevel: "Serializable" });
 }
 
 export async function updateStudentXP(studentId: string, amount: number, description: string) {

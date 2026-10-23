@@ -20,6 +20,7 @@ export interface GeneratedSectionData {
   passage?: string;
   isChallenge?: boolean;
   isSuperChallenge?: boolean;
+  curriculumSkillId?: string;
   questions: Array<Record<string, unknown>>;
   answerKey: Record<string, unknown>;
   rubric: Record<string, Record<string, unknown>>;
@@ -38,7 +39,7 @@ export async function generateSectionContent(
   sec: LessonPlanSection
 ): Promise<GeneratedSectionData> {
   const maxAttempts = 3;
-  let lastData: GeneratedSectionData | null = null;
+  let lastErrors: string[] = [];
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -73,23 +74,21 @@ export async function generateSectionContent(
       }
 
       const validation = SectionValidator.validateSection(sec, data);
-      lastData = data;
 
       if (validation.isValid) {
-        return data;
+        return { ...data, curriculumSkillId: sec.curriculumSkillId };
       }
 
+      lastErrors = validation.errors;
       console.warn(`⚠️ Section ${sec.id} (${sec.title}) failed validation on Attempt ${attempt}/${maxAttempts}: ${validation.errors.join("; ")}. Retrying ONLY Section ${sec.id}...`);
     } catch (err) {
+      lastErrors = [err instanceof Error ? err.message : String(err)];
       console.error(`Error generating section ${sec.id} (Attempt ${attempt}/${maxAttempts}):`, err);
     }
   }
 
-  // Fallback to last generated data if max retries exceeded
-  if (lastData) {
-    console.warn(`⚠️ Max retries reached for Section ${sec.id}. Proceeding with best generated output.`);
-    return lastData;
-  }
-
-  throw new Error(`Failed to generate valid content for section ${sec.id} after ${maxAttempts} attempts.`);
+  // Never ship content that failed validation: ungradable questions are worse than a missing section
+  throw new Error(
+    `Failed to generate valid content for section ${sec.id} after ${maxAttempts} attempts: ${lastErrors.join("; ")}`
+  );
 }

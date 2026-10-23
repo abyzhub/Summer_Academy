@@ -119,7 +119,7 @@ async function main() {
               text: q.text,
               type: q.type,
               options: JSON.stringify(q.options || q.pairs || q.items || []),
-              correctAnswer: String(q.correctAnswer || ""),
+              correctAnswer: String(q.correctAnswer ?? ""),
               points: q.points || 10,
             })),
           },

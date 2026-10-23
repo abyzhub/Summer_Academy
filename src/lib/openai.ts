@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { prisma } from "@/lib/prisma";
+import type { LessonPlanSection } from "@/types/pipeline.types";
 
 const openaiApiKey = process.env.OPENAI_API_KEY;
 
@@ -17,6 +18,8 @@ interface CallOpenAIOptions {
   targetDifficulty?: number;
   curriculumTarget?: string;
   validationResult?: { isValid: boolean; errors: string[] };
+  /** Section spec used to build a valid offline mock response when no API key is configured */
+  mockSection?: LessonPlanSection;
 }
 
 export async function callOpenAIAndLog({
@@ -29,6 +32,7 @@ export async function callOpenAIAndLog({
   targetDifficulty,
   curriculumTarget,
   validationResult,
+  mockSection,
 }: CallOpenAIOptions): Promise<string> {
   const selectedModel = openai ? (process.env.OPENAI_MODEL || "gpt-4o-mini") : "mock-runner";
   const fullPromptLog = `--- SYSTEM PROMPT ---\n${systemPrompt}\n\n--- USER PROMPT ---\n${userPrompt}`;
@@ -68,7 +72,7 @@ export async function callOpenAIAndLog({
   } else {
     // Deterministic mock fallback when OPENAI_API_KEY is not configured
     console.log("⚠️ OPENAI_API_KEY not configured. Falling back to mock runner response.");
-    responseText = generateMockResponse(service);
+    responseText = mockSection ? generateMockSectionResponse(mockSection) : generateMockResponse(service);
     tokensUsed = 150;
   }
 
@@ -193,4 +197,78 @@ function generateMockResponse(service: string): string {
   }
 
   return JSON.stringify({ status: "OK" });
+}
+
+/** Builds a valid, gradable offline section that respects the section's allowed types, count and passage rules. */
+function generateMockSectionResponse(sec: LessonPlanSection): string {
+  const questions: Array<Record<string, unknown>> = [];
+  const answerKey: Record<string, unknown> = {};
+  const explanation: Record<string, string> = {};
+  const rubric: Record<string, unknown> = {};
+
+  for (let i = 0; i < Math.max(1, sec.questionCount); i++) {
+    const type = sec.questionTypes[i % sec.questionTypes.length] || "MULTIPLE_CHOICE";
+    const id = `${sec.id}_q${i + 1}`;
+    const base = { id, sectionId: sec.id, type, points: 10 };
+    const n = i + 2;
+
+    switch (type) {
+      case "MULTIPLE_CHOICE":
+        questions.push({ ...base, text: `Practice ${i + 1}: Which word is a noun?`, options: ["quickly", "garden", "bright", "run"], correctAnswer: "garden" });
+        answerKey[id] = "garden";
+        explanation[id] = "A noun names a person, place or thing. 'Garden' is a place.";
+        break;
+      case "FILL_IN_BLANK":
+        questions.push({ ...base, text: `Practice ${i + 1}: Complete the sentence.`, template: "Yesterday the children [blank1] to the beach.", blanks: [{ id: "blank1", correctAnswer: "went", acceptableAnswers: ["walked", "ran"] }] });
+        answerKey[id] = "went";
+        explanation[id] = "'Yesterday' tells us to use the past tense.";
+        break;
+      case "NUMBER_INPUT":
+        questions.push({ ...base, text: `Practice ${i + 1}: A box holds ${n} rows of 6 shells. How many shells are there?`, correctAnswer: n * 6 });
+        answerKey[id] = n * 6;
+        explanation[id] = `${n} × 6 = ${n * 6}.`;
+        break;
+      case "MATCHING":
+        questions.push({ ...base, text: `Practice ${i + 1}: Match each word to its meaning.`, pairs: [
+          { id: "pair_1", left: "Enormous", right: "Very big" },
+          { id: "pair_2", left: "Tiny", right: "Very small" },
+          { id: "pair_3", left: "Rapid", right: "Very fast" },
+        ] });
+        explanation[id] = "Enormous = very big, tiny = very small, rapid = very fast.";
+        break;
+      case "ORDERING":
+        questions.push({ ...base, text: `Practice ${i + 1}: Put the numbers in order from smallest to largest.`, items: ["3", "8", "15", "21"], correctOrder: ["3", "8", "15", "21"] });
+        explanation[id] = "Compare place values to order the numbers.";
+        break;
+      case "PARAGRAPH_ANSWER":
+        questions.push({ ...base, text: `Practice ${i + 1}: In two sentences, describe your favourite summer day.`, minWords: 10 });
+        rubric[id] = { minWords: 10, maxPoints: 10 };
+        break;
+      case "LONG_TEXT":
+        questions.push({ ...base, points: 25, text: `Practice ${i + 1}: Write a short story about a summer adventure.`, minWords: 40 });
+        rubric[id] = { minWords: 40, maxPoints: 25 };
+        break;
+    }
+  }
+
+  const passage = sec.requiresPassage || /reading|comprehension/i.test(sec.subject)
+    ? "The lighthouse stood at the very edge of the rocky headland, its white tower striped with a single band of red. " +
+      "For more than a hundred years it had warned ships away from the dangerous rocks hidden beneath the waves. " +
+      "Every evening, the keeper climbed the one hundred and twelve steps to the lamp room, polished the great glass lens, " +
+      "and lit the lamp so that its beam would sweep across the dark water. On stormy nights the keeper stayed awake until dawn, " +
+      "watching for ships in trouble and listening to the wind howl around the tower. Today the light works automatically, " +
+      "but visitors still climb the steps to enjoy the view and to imagine what life was like for the keepers who lived there."
+    : "";
+
+  return JSON.stringify({
+    sectionId: sec.id,
+    title: sec.title,
+    subject: sec.subject,
+    instructions: "Offline practice content (no OpenAI API key configured).",
+    passage,
+    questions,
+    answerKey,
+    rubric,
+    explanation,
+  });
 }

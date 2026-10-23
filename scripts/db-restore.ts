@@ -28,10 +28,18 @@ async function main() {
 
   const backupFilePath = path.join(BACKUP_DIR, targetBackupFile);
 
+  console.log("⚠️  Make sure the dev server is stopped before restoring, or it may keep writing to the old database.");
+
   // Backup current DB as safety fallback before restoring
   if (fs.existsSync(DB_PATH)) {
     const safetyCopy = path.join(BACKUP_DIR, "dev-pre-restore-safety.db");
     fs.copyFileSync(DB_PATH, safetyCopy);
+  }
+
+  // A leftover rollback journal belongs to the old database and would corrupt the restored one
+  for (const suffix of ["-journal", "-wal", "-shm"]) {
+    const sidecar = `${DB_PATH}${suffix}`;
+    if (fs.existsSync(sidecar)) fs.rmSync(sidecar);
   }
 
   fs.copyFileSync(backupFilePath, DB_PATH);

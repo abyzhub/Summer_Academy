@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 
 export async function getSettings() {
@@ -21,13 +22,17 @@ export async function getSettings() {
   return settings;
 }
 
-export async function updateSettings(data: {
+export type SettingsUpdate = {
   parentPin?: string;
   systemName?: string;
   systemTheme?: string;
   volumeEnabled?: boolean;
   localNetworkAccess?: boolean;
-}) {
+};
+
+export async function updateSettings(data: SettingsUpdate) {
+  // Ensure the singleton row exists before updating
+  await getSettings();
   return prisma.settings.update({
     where: { id: "singleton" },
     data,
@@ -36,5 +41,7 @@ export async function updateSettings(data: {
 
 export async function verifyParentPin(pin: string): Promise<boolean> {
   const settings = await getSettings();
-  return settings.parentPin === pin;
+  const expected = Buffer.from(settings.parentPin);
+  const actual = Buffer.from(pin);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }

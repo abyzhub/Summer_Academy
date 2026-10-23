@@ -15,6 +15,7 @@ export interface LessonPlanSection {
   requiresPassage?: boolean;
   isChallenge?: boolean;
   isSuperChallenge?: boolean;
+  curriculumSkillId?: string; // CurriculumMap skill this section teaches; marked completed once mastered
 }
 
 export interface LessonPlan {

@@ -14,14 +14,12 @@ async function main() {
   await prisma.aILog.deleteMany();
   await prisma.lessonPlan.deleteMany();
   await prisma.skillProgress.deleteMany();
+  await prisma.worksheetDraft.deleteMany();
 
-  // Delete custom/old assigned worksheets and questions except default core seeds
-  await prisma.question.deleteMany({
-    where: {
-      worksheetId: {
-        notIn: ["ws_summer_mastery_5th", "ws_junior_explorer_2nd"],
-      },
-    },
+  // Delete custom/old assigned worksheets (questions cascade) except default core seeds, and restore archived seeds
+  await prisma.worksheet.updateMany({
+    where: { id: { in: ["ws_summer_mastery_5th", "ws_junior_explorer_2nd"] } },
+    data: { archived: false },
   });
   await prisma.worksheet.deleteMany({
     where: {
@@ -42,6 +40,7 @@ async function main() {
         totalXP: 0,
         currentStreak: 0,
         highestStreak: 0,
+        completedConcepts: "[]",
         badges: {
           set: [], // Disconnect all earned badges
         },

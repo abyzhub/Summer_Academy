@@ -67,6 +67,10 @@ CRITICAL RULES FOR QUESTION PROMPTS:
 2. DO NOT write completed sentences with answers like 'Fill in the blank: The answer is 180' in "text". Keep "text" as an unanswered problem.
 3. For FILL_IN_BLANK or NUMBER_INPUT, use "[blank1]" in template where the blank belongs. DO NOT put the answer inside "text" or "template".
 4. "pairs" is strictly for MATCHING questions. DO NOT attach "pairs" to writing, reading, math, or grammar questions.
+5. For MULTIPLE_CHOICE, "correctAnswer" MUST be the exact text of one of the "options" (never a letter like "B").
+6. For NUMBER_INPUT, "correctAnswer" MUST be a plain number (e.g. 42 or 3.5).
+7. For ORDERING, list "items" and give "correctOrder" containing the same items in the correct sequence.
+8. Every question needs a unique "id" and a numeric "points" value.
 
 Return a valid JSON object matching this schema:
 {
@@ -84,7 +88,10 @@ Return a valid JSON object matching this schema:
       "template": "Template string with [blank1] if FILL_IN_BLANK",
       "blanks": [{ "id": "blank1", "correctAnswer": "answer", "acceptableAnswers": ["answer"] }],
       "pairs": [{ "id": "pair_1", "left": "Term", "right": "Definition" }],
-      "options": ["Choice A", "Choice B", "Choice C", "Choice D"],
+      "options": ["First option", "Second option", "Third option", "Fourth option"],
+      "correctAnswer": "Second option (MULTIPLE_CHOICE: exact option text; NUMBER_INPUT: a number)",
+      "items": ["Only for ORDERING: items to arrange"],
+      "correctOrder": ["Only for ORDERING: the same items in correct order"],
       "points": 10
     }
   ],

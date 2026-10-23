@@ -63,6 +63,7 @@ export interface ParagraphAnswerQuestion extends BaseQuestion {
 export interface MatchingQuestion extends BaseQuestion {
   type: "MATCHING";
   pairs: MatchingPair[];
+  rightOptions?: string[]; // Pre-shuffled right-hand choices (set when answers are stripped for the client)
 }
 
 export interface OrderingQuestion extends BaseQuestion {

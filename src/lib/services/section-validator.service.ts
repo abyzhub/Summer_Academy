@@ -84,9 +84,75 @@ export class SectionValidator {
       }
     }
 
+    // 5. Every question must be gradable: answers present and consistent with the question shape
+    for (const q of data.questions) {
+      errors.push(...SectionValidator.validateAnswerShape(sec.id, q, data.answerKey?.[String(q.id)]));
+    }
+
     return {
       isValid: errors.length === 0,
       errors,
     };
+  }
+
+  private static validateAnswerShape(secId: string, q: Record<string, unknown>, keyed: unknown): string[] {
+    const errors: string[] = [];
+    const label = `Section ${secId}: Question ${q.id}`;
+    const hasValue = (v: unknown) => v !== undefined && v !== null && v !== "";
+
+    if (!q.id) errors.push(`Section ${secId}: A question is missing its id.`);
+    if (typeof q.points !== "number" || !(q.points > 0)) {
+      errors.push(`${label} must have a positive numeric "points" value.`);
+    }
+
+    const answer = hasValue(q.correctAnswer) ? q.correctAnswer : keyed;
+
+    switch (q.type) {
+      case "MULTIPLE_CHOICE": {
+        const options = Array.isArray(q.options) ? q.options.map((o) => String(o).trim().toLowerCase()) : [];
+        if (options.length < 2) errors.push(`${label} (MULTIPLE_CHOICE) needs at least 2 options.`);
+        if (!hasValue(answer)) {
+          errors.push(`${label} (MULTIPLE_CHOICE) has no correctAnswer.`);
+        } else if (options.length > 0 && !options.includes(String(answer).trim().toLowerCase())) {
+          errors.push(`${label} (MULTIPLE_CHOICE) correctAnswer "${answer}" must exactly match one of the options.`);
+        }
+        break;
+      }
+      case "FILL_IN_BLANK": {
+        const blanks = Array.isArray(q.blanks) ? (q.blanks as Array<Record<string, unknown>>) : [];
+        const tagCount = (String(q.template || "").match(/\[blank\d*\]/gi) || []).length;
+        if (blanks.length === 0) errors.push(`${label} (FILL_IN_BLANK) has no blanks.`);
+        if (tagCount !== blanks.length) {
+          errors.push(`${label} (FILL_IN_BLANK) has ${tagCount} [blankN] tags but ${blanks.length} blanks.`);
+        }
+        if (blanks.some((b) => !hasValue(b.correctAnswer))) {
+          errors.push(`${label} (FILL_IN_BLANK) every blank needs a correctAnswer.`);
+        }
+        break;
+      }
+      case "NUMBER_INPUT":
+        if (!hasValue(answer) || !/\d/.test(String(answer))) {
+          errors.push(`${label} (NUMBER_INPUT) needs a numeric correctAnswer.`);
+        }
+        break;
+      case "MATCHING": {
+        const pairs = Array.isArray(q.pairs) ? (q.pairs as Array<Record<string, unknown>>) : [];
+        if (pairs.some((p) => !hasValue(p.left) || !hasValue(p.right))) {
+          errors.push(`${label} (MATCHING) every pair needs a left and right value.`);
+        }
+        break;
+      }
+      case "ORDERING": {
+        const items = Array.isArray(q.items) ? q.items : Array.isArray(q.options) ? q.options : [];
+        if (items.length < 2) errors.push(`${label} (ORDERING) needs at least 2 items.`);
+        const order = Array.isArray(q.correctOrder) ? q.correctOrder : Array.isArray(keyed) ? keyed : null;
+        if (order && order.length !== items.length) {
+          errors.push(`${label} (ORDERING) correctOrder must contain the same items as "items".`);
+        }
+        break;
+      }
+    }
+
+    return errors;
   }
 }

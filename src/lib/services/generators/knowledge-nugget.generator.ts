@@ -30,6 +30,7 @@ export async function generateKnowledgeNuggetSection(
     userPrompt,
     jsonFormat: true,
     sectionId: sec.id,
+    mockSection: sec,
     targetDifficulty: sec.difficulty,
     curriculumTarget: sec.skills[0] || "Tomorrow's Concept Knowledge Nugget",
   });

@@ -2,7 +2,8 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStudentById } from "@/repositories/student.repository";
-import { getWorksheetsByGrade } from "@/repositories/worksheet.repository";
+import { getWorksheetsForStudent } from "@/repositories/worksheet.repository";
+import { getLatestDraftForStudent } from "@/repositories/draft.repository";
 import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { LearningEngineCard } from "@/components/learning/LearningEngineCard";
 import { ResumeSessionBanner } from "@/components/worksheet/ResumeSessionBanner";
@@ -34,9 +35,29 @@ export default async function StudentDashboardPage({ params }: PageProps) {
     notFound();
   }
 
-  // Fetch worksheets matched to this student's grade level
-  const worksheets = await getWorksheetsByGrade(student.grade);
+  // Fetch worksheets for this student's grade (excluding archived ones and siblings' AI worksheets)
+  const [worksheets, latestDraft] = await Promise.all([
+    getWorksheetsForStudent(student),
+    getLatestDraftForStudent(student.id),
+  ]);
   const unlockedBadges = student.badges;
+
+  let resumeDraft = null;
+  if (latestDraft) {
+    let answeredCount = 0;
+    try {
+      const answers = JSON.parse(latestDraft.answersJson) as Record<string, unknown>;
+      answeredCount = Object.values(answers).filter((v) => v !== "" && v !== null && v !== undefined).length;
+    } catch {}
+    const totalQuestions = latestDraft.worksheet.questions.length || 1;
+    resumeDraft = {
+      worksheetId: latestDraft.worksheetId,
+      title: latestDraft.worksheet.title,
+      progressPct: Math.min(100, Math.round((answeredCount / totalQuestions) * 100)),
+      // A draft for an already-completed worksheet is a retake in progress
+      isRetake: student.attempts.some((a) => a.worksheetId === latestDraft.worksheetId),
+    };
+  }
 
   return (
     <div className="space-y-8 pb-12 animate-fade-in">
@@ -50,7 +71,7 @@ export default async function StudentDashboardPage({ params }: PageProps) {
       />
 
       {/* Session Resumption Banner */}
-      <ResumeSessionBanner studentId={student.id} />
+      <ResumeSessionBanner studentId={student.id} draft={resumeDraft} />
 
       {/* 2. Learning Engine Analytics & Recommendations */}
       <section>
@@ -170,7 +191,7 @@ export default async function StudentDashboardPage({ params }: PageProps) {
                       hour: "2-digit",
                       minute: "2-digit"
                     });
-                    const accuracy = Math.round((attempt.score / attempt.totalQuestions) * 100);
+                    const accuracy = attempt.totalQuestions > 0 ? Math.round((attempt.score / attempt.totalQuestions) * 100) : 0;
                     
                     return (
                       <Link
@@ -199,8 +220,8 @@ export default async function StudentDashboardPage({ params }: PageProps) {
 
                           <div className="flex items-center gap-2">
                             <div className="h-8 w-12 rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex flex-col items-center justify-center shrink-0">
-                              <span className="text-[10px] leading-none font-black">XP</span>
-                              <span className="text-xs font-black">+{attempt.score * 10}</span>
+                              <span className="text-[10px] leading-none font-black">PTS</span>
+                              <span className="text-xs font-black">{attempt.pointsEarned}</span>
                             </div>
                             <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-extrabold text-primary bg-primary/10 px-2.5 py-1.5 rounded-lg border border-primary/20 group-hover:bg-primary group-hover:text-primary-foreground transition-all">
                               Review Feedback

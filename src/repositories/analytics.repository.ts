@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ALL_LEARNING_DOMAINS, evaluateDomainRecommendation } from "@/lib/learning-engine";
 
@@ -33,12 +34,22 @@ export async function getStudentDomainAnalytics(studentId: string) {
   });
 }
 
+export type DomainAttemptStats = Record<
+  string,
+  { totalQuestions: number; correctCount: number; pointsEarned: number; timeSeconds: number }
+>;
+
+/**
+ * Applies one attempt's per-domain results. Must be called inside the caller's transaction
+ * so analytics and streaks only change if the attempt itself is recorded.
+ */
 export async function updateDomainAnalyticsForAttempt(
+  tx: Prisma.TransactionClient,
   studentId: string,
-  domainStats: Record<string, { totalQuestions: number; correctCount: number; pointsEarned: number; timeSeconds: number }>
+  domainStats: DomainAttemptStats
 ) {
-  return prisma.$transaction(async (tx) => {
-    let overallStreakIncrement = true;
+  {
+    let overallStreakIncrement = Object.keys(domainStats).length > 0;
 
     for (const [domainName, stats] of Object.entries(domainStats)) {
       const attemptAccuracy = stats.totalQuestions > 0 ? (stats.correctCount / stats.totalQuestions) * 100 : 0;
@@ -118,7 +129,7 @@ export async function updateDomainAnalyticsForAttempt(
         },
       });
     }
-  });
+  }
 }
 
 export async function updateDomainDifficultyManual(

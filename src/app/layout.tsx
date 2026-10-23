@@ -19,13 +19,19 @@ export const metadata: Metadata = {
   description: "A fun and interactive learning platform for kids",
 };
 
+const THEME_INIT_SCRIPT = `try{var d=localStorage.getItem("theme-dark")==="true";var c=localStorage.getItem("theme-color")||"blue";var r=document.documentElement;if(d)r.classList.add("dark");r.classList.add("theme-"+c);}catch(e){}`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${outfit.variable}`}>
+    <html lang="en" className={`${inter.variable} ${outfit.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Apply the saved theme before first paint to avoid a light/dark flash */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="font-sans antialiased bg-background text-foreground min-h-screen flex flex-col">
         <ThemeProvider>
           <Navbar />

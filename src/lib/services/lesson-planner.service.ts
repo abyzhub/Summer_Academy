@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { LessonPlan, LessonPlanSection } from "@/types/pipeline.types";
-import { getNextSkillToTeach } from "@/lib/curriculum/CurriculumMap";
+import { getNextSkillToTeach, getCurriculumSkillById } from "@/lib/curriculum/CurriculumMap";
 import { getExpandedStudentProfile } from "./student-profile.service";
 
 const THEMES = [
@@ -39,6 +39,12 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
     domainAccMap[d.domain.toLowerCase()] = d.averageAccuracy;
   });
 
+  // Prerequisites are stored as skill IDs; the AI needs their human-readable names
+  const prerequisiteNames = (ids: string[]) => ids.map((id) => getCurriculumSkillById(id)?.name).filter((n): n is string => !!n);
+
+  // Only real curriculum skills (not grade fallbacks) can be marked as mastered
+  const trackableSkillId = (id: string) => (getCurriculumSkillById(id) ? id : undefined);
+
   const getDifficulty = (domainName: string, base: number): number => {
     const acc = domainAccMap[domainName.toLowerCase()];
     if (acc === undefined) return base;
@@ -64,7 +70,8 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
       subject: "Grammar",
       difficulty: getDifficulty("grammar", nextGrammarSkill.difficulty),
       estimatedMinutes: 8,
-      skills: [nextGrammarSkill.name, ...nextGrammarSkill.prerequisites],
+      skills: [nextGrammarSkill.name, ...prerequisiteNames(nextGrammarSkill.prerequisites)],
+      curriculumSkillId: trackableSkillId(nextGrammarSkill.id),
       questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"],
       questionCount: 2,
       constraints,
@@ -78,6 +85,7 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
       difficulty: getDifficulty("vocabulary", nextVocabSkill.difficulty),
       estimatedMinutes: 7,
       skills: [nextVocabSkill.name, "Context Clues", "Word-Definition Association"],
+      curriculumSkillId: trackableSkillId(nextVocabSkill.id),
       questionTypes: ["MATCHING"],
       questionCount: 1, // 1 MATCHING question with 4-5 term pairs
       constraints,
@@ -91,6 +99,7 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
       difficulty: getDifficulty("maths", nextMathSkill.difficulty),
       estimatedMinutes: 10,
       skills: [nextMathSkill.name, "Real-world word problems", "Logical reasoning"],
+      curriculumSkillId: trackableSkillId(nextMathSkill.id),
       questionTypes: ["NUMBER_INPUT", "MULTIPLE_CHOICE"],
       questionCount: 2,
       constraints: [...constraints, "Complex algebra"],
@@ -104,6 +113,7 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
       difficulty: getDifficulty("reading", nextReadingSkill.difficulty),
       estimatedMinutes: 10,
       skills: [nextReadingSkill.name, "Textual inference", "Main idea identification"],
+      curriculumSkillId: trackableSkillId(nextReadingSkill.id),
       questionTypes: ["PARAGRAPH_ANSWER", "MULTIPLE_CHOICE"],
       questionCount: 2,
       constraints,
@@ -118,6 +128,7 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
       difficulty: getDifficulty("geography", nextGeoSkill.difficulty),
       estimatedMinutes: 5,
       skills: [nextGeoSkill.name, "Physical Earth Systems"],
+      curriculumSkillId: trackableSkillId(nextGeoSkill.id),
       questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"],
       questionCount: 2,
       constraints,
@@ -129,9 +140,10 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
       id: "sec_6",
       title: `6. Super Challenge & Writing: ${nextWritingSkill.name}`,
       subject: "Creative Writing",
-      difficulty: getDifficulty("creative writing", 9),
+      difficulty: getDifficulty("writing", 9),
       estimatedMinutes: 8,
       skills: [nextWritingSkill.name, "Descriptive Writing", "Vocabulary Application"],
+      curriculumSkillId: trackableSkillId(nextWritingSkill.id),
       questionTypes: ["LONG_TEXT"],
       questionCount: 1,
       constraints,

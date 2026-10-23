@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme, ThemeColor } from "@/components/ThemeProvider";
@@ -32,7 +32,7 @@ interface Student {
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { isDark, toggleDark, themeColor, setThemeColor } = useTheme();
+  const { isDark, toggleDark, setDark, themeColor, setThemeColor } = useTheme();
   const [activeStudent, setActiveStudent] = useState<Student | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
   const [showColorDropdown, setShowColorDropdown] = useState(false);
@@ -58,29 +58,40 @@ export function Navbar() {
     fetchStudents();
   }, [pathname]);
 
+  // Apply the student's saved theme only when switching student, not on every XP refresh
+  const themedStudentIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (studentIdFromPath) {
-      const fetchActiveStudent = async () => {
-        try {
-          const res = await fetch(`/api/students/${studentIdFromPath}`);
-          if (res.ok) {
-            const data = await res.json();
-            setActiveStudent(data);
-            
-            // Sync theme color with student preference
-            if (data.theme?.primaryColor) {
-              setThemeColor(data.theme.primaryColor as ThemeColor);
-            }
-          }
-        } catch (err) {
-          console.error("Failed to load active student:", err);
-        }
-      };
-      fetchActiveStudent();
-    } else {
+    if (!studentIdFromPath) {
       setActiveStudent(null);
+      return;
     }
-  }, [studentIdFromPath, setThemeColor]);
+
+    const fetchActiveStudent = async () => {
+      try {
+        const res = await fetch(`/api/students/${studentIdFromPath}`);
+        if (res.ok) {
+          const data = await res.json();
+          setActiveStudent(data);
+
+          // Sync theme with student preference
+          if (themedStudentIdRef.current !== data.id) {
+            if (data.theme?.primaryColor) setThemeColor(data.theme.primaryColor as ThemeColor);
+            if (typeof data.theme?.isDark === "boolean") setDark(data.theme.isDark);
+            themedStudentIdRef.current = data.id;
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load active student:", err);
+      }
+    };
+    fetchActiveStudent();
+
+    // Refresh XP/level after a worksheet is submitted without needing a full reload
+    window.addEventListener("student-progress-updated", fetchActiveStudent);
+    return () => window.removeEventListener("student-progress-updated", fetchActiveStudent);
+    // pathname: refetch on every navigation so XP is current after finishing a worksheet
+  }, [studentIdFromPath, pathname, setThemeColor, setDark]);
 
   // Level & XP math
   const XP_PER_LEVEL = 100;
