@@ -40,6 +40,7 @@ function toPublicQuestion(q: QuestionDefinition): QuestionDefinition {
   delete base.sampleAnswer;
   delete base.correctOrder;
   delete base.acceptableAnswers;
+  delete base.solutionExpression;
 
   switch (q.type) {
     case "FILL_IN_BLANK":

@@ -15,6 +15,7 @@ async function main() {
   await prisma.lessonPlan.deleteMany();
   await prisma.skillProgress.deleteMany();
   await prisma.worksheetDraft.deleteMany();
+  await prisma.curriculumProgress.deleteMany();
 
   // Delete custom/old assigned worksheets (questions cascade) except default core seeds, and restore archived seeds
   await prisma.worksheet.updateMany({

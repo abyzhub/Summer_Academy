@@ -36,12 +36,15 @@ export async function generateSectionContent(
   studentId: string,
   studentProfile: ExpandedStudentProfile,
   plan: LessonPlan,
-  sec: LessonPlanSection
+  baseSec: LessonPlanSection
 ): Promise<GeneratedSectionData> {
+  const sec = baseSec;
   const maxAttempts = 3;
   let lastErrors: string[] = [];
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Tell the AI what was wrong last time instead of retrying blind
+    const sec = lastErrors.length > 0 ? { ...baseSec, retryFeedback: lastErrors } : baseSec;
     try {
       let data: GeneratedSectionData;
 

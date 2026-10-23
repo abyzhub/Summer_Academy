@@ -71,6 +71,9 @@ CRITICAL RULES FOR QUESTION PROMPTS:
 6. For NUMBER_INPUT, "correctAnswer" MUST be a plain number (e.g. 42 or 3.5).
 7. For ORDERING, list "items" and give "correctOrder" containing the same items in the correct sequence.
 8. Every question needs a unique "id" and a numeric "points" value.
+9. SELF-CONTAINED QUESTIONS: The student sees ONLY the question text, options/template and (for reading) the passage. If a question is about a sentence or word, put that sentence/word in quotes inside "text". Never refer to underlined, bold or highlighted text. Never say "the passage"/"the story" unless this section has a passage.
+10. FILL_IN_BLANK CLUES: Every blank MUST have a "hint" telling the student exactly what kind of word to write, e.g. "past tense of 'swim'", "plural of 'child'", "adjective meaning 'very big'", "a word meaning 'necessary' (starts with 'ess')". The hint must not be the answer itself.
+11. MATHS ACCURACY: For every NUMBER_INPUT question (and every multiple-choice question with a numeric answer) give "solutionExpression": a plain arithmetic expression using the numbers in the problem (only digits, + - * / and brackets) that evaluates exactly to "correctAnswer". Work the problem out step by step BEFORE writing correctAnswer, and make the "explanation" show the same steps. Answers will be checked automatically.
 
 Return a valid JSON object matching this schema:
 {
@@ -86,12 +89,13 @@ Return a valid JSON object matching this schema:
       "type": "${section.questionTypes[0]}",
       "text": "Question text prompt",
       "template": "Template string with [blank1] if FILL_IN_BLANK",
-      "blanks": [{ "id": "blank1", "correctAnswer": "answer", "acceptableAnswers": ["answer"] }],
+      "blanks": [{ "id": "blank1", "correctAnswer": "swam", "acceptableAnswers": ["swam"], "hint": "past tense of 'swim'" }],
       "pairs": [{ "id": "pair_1", "left": "Term", "right": "Definition" }],
       "options": ["First option", "Second option", "Third option", "Fourth option"],
       "correctAnswer": "Second option (MULTIPLE_CHOICE: exact option text; NUMBER_INPUT: a number)",
       "items": ["Only for ORDERING: items to arrange"],
       "correctOrder": ["Only for ORDERING: the same items in correct order"],
+      "solutionExpression": "Only for numeric answers: arithmetic that equals correctAnswer, e.g. (24 * 3) - 5",
       "points": 10
     }
   ],
@@ -100,8 +104,15 @@ Return a valid JSON object matching this schema:
   "explanation": { "${section.id}_q1": "Step-by-step educational explanation." }
 }`;
 
-    const userPrompt = `Grade: ${studentProfile.grade} | Section: ${section.title} | Subject: ${section.subject} | Skill: ${skillTarget} | Theme: ${lessonPlan.theme}
+    let userPrompt = `Grade: ${studentProfile.grade} | Section: ${section.title} | Subject: ${section.subject} | Skill: ${skillTarget} | Theme: ${lessonPlan.theme}
 Generate ${section.subject} Section content for ${section.id}.`;
+
+    if (section.retryFeedback && section.retryFeedback.length > 0) {
+      userPrompt += `
+
+Your previous attempt was rejected for these reasons. Fix ALL of them:
+${section.retryFeedback.map((e) => `- ${e}`).join("\n")}`;
+    }
 
     return { systemPrompt, userPrompt };
   }

@@ -149,7 +149,7 @@ export function evaluateDomainRecommendation(
     return {
       recommendation: "Challenge",
       nextDifficulty: "Challenge",
-      reason: `Flawless mastery (${Math.round(avgAccuracy)}% avg across ${attemptsCount} attempts). Ready for Super Challenge & Speed Quests!`,
+      reason: `Flawless mastery (${Math.round(avgAccuracy)}% recent accuracy across ${attemptsCount} attempts). Ready for Super Challenge & Speed Quests!`,
     };
   }
 
@@ -161,15 +161,15 @@ export function evaluateDomainRecommendation(
         nextDifficulty: current,
         reason:
           current === "Challenge"
-            ? `Strong performance (${Math.round(avgAccuracy)}% avg). Staying at Challenge level.`
-            : `Strong performance (${Math.round(avgAccuracy)}% avg). Keep it above 92% to unlock Challenge level.`,
+            ? `Strong performance (${Math.round(avgAccuracy)}% recent accuracy). Staying at Challenge level.`
+            : `Strong performance (${Math.round(avgAccuracy)}% recent accuracy). Keep it above 92% to unlock Challenge level.`,
       };
     }
     const nextDiff = shiftDifficulty(current, 1);
     return {
       recommendation: "Increase difficulty",
       nextDifficulty: nextDiff,
-      reason: `Strong performance (${Math.round(avgAccuracy)}% avg). Increase difficulty to ${nextDiff} for greater growth.`,
+      reason: `Strong performance (${Math.round(avgAccuracy)}% recent accuracy). Increase difficulty to ${nextDiff} for greater growth.`,
     };
   }
 
@@ -178,7 +178,7 @@ export function evaluateDomainRecommendation(
     return {
       recommendation: "Keep same",
       nextDifficulty: current,
-      reason: `Steady learning zone (${Math.round(avgAccuracy)}% avg). Maintain current ${current} difficulty to consolidate skills.`,
+      reason: `Steady learning zone (${Math.round(avgAccuracy)}% recent accuracy). Maintain current ${current} difficulty to consolidate skills.`,
     };
   }
 
@@ -187,6 +187,6 @@ export function evaluateDomainRecommendation(
   return {
     recommendation: "Focus & Support",
     nextDifficulty: lower,
-    reason: `Requires reinforcement (${Math.round(avgAccuracy)}% avg). Moving to ${lower} for targeted support.`,
+    reason: `Requires reinforcement (${Math.round(avgAccuracy)}% recent accuracy). Moving to ${lower} for targeted support.`,
   };
 }

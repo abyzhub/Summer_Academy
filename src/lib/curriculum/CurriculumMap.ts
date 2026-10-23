@@ -326,6 +326,12 @@ export function getCurriculumSkillById(id: string): CurriculumSkill | undefined 
   return CURRICULUM_MAP.find((s) => s.id === id);
 }
 
+/** Matches a skill by its exact name (case-insensitive), e.g. from an AI section title "1. Grammar: <name>". */
+export function findCurriculumSkillByName(name: string): CurriculumSkill | undefined {
+  const target = name.trim().toLowerCase();
+  return CURRICULUM_MAP.find((s) => s.name.toLowerCase() === target);
+}
+
 export function getNextSkillToTeach(domain: string, completedConceptIds: string[], grade: string = "5th Class"): CurriculumSkill {
   const domainSkills = getSkillsForDomain(domain, grade);
   if (domainSkills.length === 0) {

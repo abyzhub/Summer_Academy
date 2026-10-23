@@ -28,6 +28,8 @@ import { ParentAIApproval } from "@/components/parent/ParentAIApproval";
 import { SkillRadarChart } from "@/components/parent/SkillRadarChart";
 import { ActivityHeatmap } from "@/components/parent/ActivityHeatmap";
 import { ExportReportModal } from "@/components/parent/ExportReportModal";
+import { CurriculumProgressCard } from "@/components/parent/CurriculumProgressCard";
+import type { CurriculumDomainStatus } from "@/repositories/curriculum.repository";
 import { useTheme } from "@/components/ThemeProvider";
 import { useRouter } from "next/navigation";
 
@@ -41,6 +43,7 @@ interface StudentStats {
   badgesCount: number;
   analytics?: DomainAnalyticItem[];
   skills?: Array<{ name: string; proficiency: number }>;
+  curriculum?: CurriculumDomainStatus[];
 }
 
 interface WorksheetItem {
@@ -701,6 +704,11 @@ export function ParentDashboard({
                 highestStreak={activeStudent?.highestStreak || 0}
                 analytics={activeAnalytics}
                 onUpdateDifficulty={handleUpdateDomainDifficulty}
+              />
+
+              <CurriculumProgressCard
+                studentName={activeStudent?.name || "Student"}
+                status={activeStudent?.curriculum || []}
               />
             </div>
           </div>

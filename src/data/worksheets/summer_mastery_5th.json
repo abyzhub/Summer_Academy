@@ -58,12 +58,15 @@
             {
               "id": "blank1",
               "correctAnswer": "searched",
-              "acceptableAnswers": ["searched", "looked", "examined"]
+              "acceptableAnswers": ["searched", "looked", "examined"],
+              "baseVerb": "search",
+              "hint": "past tense of 'search'"
             },
             {
               "id": "blank2",
               "correctAnswer": "discovery",
-              "acceptableAnswers": ["discovery", "decision", "conclusion"]
+              "acceptableAnswers": ["discovery", "decision", "conclusion"],
+              "hint": "noun form of 'discover'"
             }
           ],
           "points": 15,
@@ -136,13 +139,14 @@
           "id": "q_spell_2",
           "sectionId": "sec_spelling",
           "type": "FILL_IN_BLANK",
-          "text": "Fill in the missing letters to spell the word for 'necessary':",
+          "text": "Spell the word that means 'necessary' to complete the sentence:",
           "template": "Water is an [blank1] requirement for human survival.",
           "blanks": [
             {
               "id": "blank1",
               "correctAnswer": "essential",
-              "acceptableAnswers": ["essential", "indispensable"]
+              "acceptableAnswers": ["essential"],
+              "hint": "means 'necessary'; starts with 'ess'"
             }
           ],
           "points": 10

@@ -30,16 +30,17 @@ model Student {
   updatedAt                DateTime @updatedAt
 
   // Relations
-  badges          Badge[] // Many-to-many implicit relationship with Badge
-  xpEvents        XPEvent[]
-  attempts        WorksheetAttempt[]
-  skillProgress   SkillProgress[]
-  domainAnalytics DomainAnalytics[]
-  aiWorksheets    AIWorksheet[]
-  lessonPlans     LessonPlan[]
-  theme           Theme?
-  answers         Answer[]
-  drafts          WorksheetDraft[]
+  badges             Badge[] // Many-to-many implicit relationship with Badge
+  xpEvents           XPEvent[]
+  attempts           WorksheetAttempt[]
+  skillProgress      SkillProgress[]
+  domainAnalytics    DomainAnalytics[]
+  aiWorksheets       AIWorksheet[]
+  lessonPlans        LessonPlan[]
+  theme              Theme?
+  answers            Answer[]
+  drafts             WorksheetDraft[]
+  curriculumProgress CurriculumProgress[]
 }
 
 model Worksheet {
@@ -139,6 +140,7 @@ model DomainAnalytics {
   domain           String // "Grammar", "Spelling", "Vocabulary", "Reading", "Inference", "Maths", "Long Division", "Fractions", "Decimals", "Geography", "Writing"
   accuracy         Float    @default(0.0) // 0.0 to 100.0%
   averageAccuracy  Float    @default(0.0) // Running average
+  recentAccuracy   Float    @default(0.0) // Recency-weighted accuracy that drives level changes
   totalTimeSeconds Int      @default(0) // Total time in seconds
   avgTimeSeconds   Int      @default(0) // Avg time per attempt
   attemptsCount    Int      @default(0)
@@ -245,4 +247,20 @@ model WorksheetDraft {
   updatedAt   DateTime  @updatedAt
 
   @@unique([studentId, worksheetId])
+}
+
+// Rolling mastery evidence for one CurriculumMap skill (see lib/curriculum/CurriculumMap.ts)
+model CurriculumProgress {
+  id                 String    @id @default(cuid())
+  studentId          String
+  student            Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  skillId            String // CurriculumMap skill id, e.g. "g5_gram_1"
+  questionsAttempted Int       @default(0)
+  questionsCorrect   Int       @default(0)
+  recentResults      String    @default("") // Most recent question outcomes, "1" correct / "0" wrong, newest last
+  mastered           Boolean   @default(false)
+  masteredAt         DateTime?
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([studentId, skillId])
 }

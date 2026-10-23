@@ -19,6 +19,7 @@ export interface DomainAnalyticItem {
   domain: string;
   accuracy: number;
   averageAccuracy: number;
+  recentAccuracy?: number;
   totalTimeSeconds: number;
   avgTimeSeconds: number;
   attemptsCount: number;
@@ -215,7 +216,12 @@ export function LearningEngineCard({
               <div className="space-y-1.5">
                 <div className="flex justify-between text-xs font-bold">
                   <span className="text-muted-foreground">Average Accuracy</span>
-                  <span className="text-foreground">{Math.round(item.averageAccuracy)}%</span>
+                  <span className="text-foreground">
+                    {Math.round(item.averageAccuracy)}%
+                    {item.recentAccuracy !== undefined && item.attemptsCount > 0 && (
+                      <span className="text-muted-foreground font-medium"> · recent {Math.round(item.recentAccuracy)}%</span>
+                    )}
+                  </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-secondary overflow-hidden border border-border/40">
                   <div

@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getWorksheetDefinitionById, evaluateWorksheetAttempt } from "@/lib/worksheet-loader";
 import { classifyQuestionDomains } from "@/lib/learning-engine";
-import { getCurriculumSkillById } from "@/lib/curriculum/CurriculumMap";
+import { recordCurriculumProgress } from "@/repositories/curriculum.repository";
 import { updateDomainAnalyticsForAttempt, DomainAttemptStats } from "@/repositories/analytics.repository";
 import { normalizeSection } from "@/lib/worksheet-normalizer";
 import { buildSolutions } from "@/lib/worksheet-public";
@@ -451,24 +451,17 @@ export async function submitWorksheetAttempt(params: {
       });
       thresholdBadges.forEach((tb) => newBadgesToConnect.push(tb.id));
 
-      // Curriculum progression: sections that targeted a curriculum skill and were mastered mark it completed
-      const completedConcepts = new Set<string>(parseJsonArray(currentStudent.completedConcepts).map(String));
-      const conceptsBefore = completedConcepts.size;
-      definition.sections.forEach((sec) => {
-        const skillId = (sec as { curriculumSkillId?: string }).curriculumSkillId;
-        const skill = skillId ? getCurriculumSkillById(skillId) : undefined;
-        const secScore = evalResult.sectionScores.find((ss) => ss.sectionId === sec.id);
-        if (!skill || !secScore || secScore.totalQuestions === 0) return;
-        const secAccuracy = (secScore.score / secScore.totalQuestions) * 100;
-        if (secAccuracy >= skill.estimatedMasteryThreshold) completedConcepts.add(skill.id);
-      });
+      // Curriculum progression (rolling per-skill mastery)
+      const completedBefore = parseJsonArray(currentStudent.completedConcepts).map(String);
+      const completedConcepts = await recordCurriculumProgress(tx, studentId, definition, evalResult.questionResults, completedBefore);
+      const conceptsBefore = completedBefore.length;
 
       await tx.student.update({
         where: { id: studentId },
         data: {
           totalXP: newXP,
           badges: { connect: newBadgesToConnect.map((id) => ({ id })) },
-          ...(completedConcepts.size > conceptsBefore ? { completedConcepts: JSON.stringify([...completedConcepts]) } : {}),
+          ...(completedConcepts.length > conceptsBefore ? { completedConcepts: JSON.stringify(completedConcepts) } : {}),
         },
       });
 

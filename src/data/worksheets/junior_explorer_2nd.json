@@ -38,7 +38,9 @@
             {
               "id": "blank1",
               "correctAnswer": "ran",
-              "acceptableAnswers": ["ran", "played", "walked"]
+              "acceptableAnswers": ["ran", "played", "walked"],
+              "baseVerb": "run",
+              "hint": "past tense of 'run'"
             }
           ],
           "points": 10

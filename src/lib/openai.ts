@@ -60,7 +60,8 @@ export async function callOpenAIAndLog({
           { role: "user", content: userPrompt },
         ],
         response_format: jsonFormat ? { type: "json_object" } : undefined,
-        temperature: 0.7,
+        // Lower temperature for content that must be correct; graders should be consistent
+        temperature: service === "AnswerGrader" ? 0.2 : service === "WorksheetGenerator" ? 0.4 : 0.7,
       });
 
       responseText = response.choices[0]?.message?.content || "";
@@ -214,17 +215,23 @@ function generateMockSectionResponse(sec: LessonPlanSection): string {
 
     switch (type) {
       case "MULTIPLE_CHOICE":
+        if (/math/i.test(sec.subject)) {
+          questions.push({ ...base, text: `Practice ${i + 1}: What is ${n * 7} + ${n * 3}?`, options: [String(n * 10 - 1), String(n * 10), String(n * 10 + 1), String(n * 11)], correctAnswer: String(n * 10), solutionExpression: `${n * 7} + ${n * 3}` });
+          answerKey[id] = String(n * 10);
+          explanation[id] = `${n * 7} + ${n * 3} = ${n * 10}.`;
+          break;
+        }
         questions.push({ ...base, text: `Practice ${i + 1}: Which word is a noun?`, options: ["quickly", "garden", "bright", "run"], correctAnswer: "garden" });
         answerKey[id] = "garden";
         explanation[id] = "A noun names a person, place or thing. 'Garden' is a place.";
         break;
       case "FILL_IN_BLANK":
-        questions.push({ ...base, text: `Practice ${i + 1}: Complete the sentence.`, template: "Yesterday the children [blank1] to the beach.", blanks: [{ id: "blank1", correctAnswer: "went", acceptableAnswers: ["walked", "ran"] }] });
+        questions.push({ ...base, text: `Practice ${i + 1}: Complete the sentence.`, template: "Yesterday the children [blank1] to the beach.", blanks: [{ id: "blank1", correctAnswer: "went", acceptableAnswers: ["walked", "ran"], hint: "past tense of 'go'" }] });
         answerKey[id] = "went";
         explanation[id] = "'Yesterday' tells us to use the past tense.";
         break;
       case "NUMBER_INPUT":
-        questions.push({ ...base, text: `Practice ${i + 1}: A box holds ${n} rows of 6 shells. How many shells are there?`, correctAnswer: n * 6 });
+        questions.push({ ...base, text: `Practice ${i + 1}: A box holds ${n} rows of 6 shells. How many shells are there?`, correctAnswer: n * 6, solutionExpression: `${n} * 6` });
         answerKey[id] = n * 6;
         explanation[id] = `${n} × 6 = ${n * 6}.`;
         break;

@@ -20,6 +20,7 @@ export async function getStudentDomainAnalytics(studentId: string) {
       domain,
       accuracy: 0.0,
       averageAccuracy: 0.0,
+      recentAccuracy: 0.0,
       totalTimeSeconds: 0,
       avgTimeSeconds: 0,
       attemptsCount: 0,
@@ -33,6 +34,9 @@ export async function getStudentDomainAnalytics(studentId: string) {
     };
   });
 }
+
+// Weight of the latest attempt in recentAccuracy (0.5 = the last ~3 attempts dominate)
+const RECENT_WEIGHT = 0.5;
 
 export type DomainAttemptStats = Record<
   string,
@@ -75,8 +79,15 @@ export async function updateDomainAnalyticsForAttempt(
       const highestStreak = Math.max(currentStreak, existing?.highestStreak || 0);
       const totalXP = (existing?.totalXP || 0) + stats.pointsEarned;
 
+      // Level changes follow recent performance (exponential moving average), so a child who has
+      // improved isn't held back by early weak attempts in the lifetime average
+      const previousRecent = existing && existing.attemptsCount > 0 ? existing.recentAccuracy || existing.averageAccuracy : null;
+      const recentAccuracy = Math.round(
+        (previousRecent === null ? attemptAccuracy : previousRecent * (1 - RECENT_WEIGHT) + attemptAccuracy * RECENT_WEIGHT) * 10
+      ) / 10;
+
       // Evaluate deterministic recommendation
-      const rec = evaluateDomainRecommendation(newAverageAccuracy, attemptsCount, existing?.difficulty || "Intermediate");
+      const rec = evaluateDomainRecommendation(recentAccuracy, attemptsCount, existing?.difficulty || "Intermediate");
 
       await tx.domainAnalytics.upsert({
         where: {
@@ -88,6 +99,7 @@ export async function updateDomainAnalyticsForAttempt(
         update: {
           accuracy: Math.round(attemptAccuracy * 10) / 10,
           averageAccuracy: newAverageAccuracy,
+          recentAccuracy,
           totalTimeSeconds,
           avgTimeSeconds,
           attemptsCount,
@@ -103,6 +115,7 @@ export async function updateDomainAnalyticsForAttempt(
           domain: domainName,
           accuracy: Math.round(attemptAccuracy * 10) / 10,
           averageAccuracy: newAverageAccuracy,
+          recentAccuracy,
           totalTimeSeconds,
           avgTimeSeconds,
           attemptsCount,

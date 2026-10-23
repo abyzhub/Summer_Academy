@@ -6,6 +6,7 @@ import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { ParentDashboard } from "@/components/ParentDashboard";
 import { ParentPinGate } from "@/components/parent/ParentPinGate";
 import { isParentAuthenticated } from "@/lib/parent-session";
+import { getCurriculumStatus } from "@/repositories/curriculum.repository";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,16 @@ export default async function ParentPage() {
   const studentAnalyticsList = await Promise.all(
     students.map((s) => getStudentDomainAnalytics(s.id))
   );
+  const curriculumStatusList = await Promise.all(
+    students.map((s) => {
+      let completed: string[] = [];
+      try {
+        const parsed = JSON.parse(s.completedConcepts);
+        if (Array.isArray(parsed)) completed = parsed.map(String);
+      } catch {}
+      return getCurriculumStatus(s.id, s.grade, completed);
+    })
+  );
 
   const serializedSettings = {
     newPin: "",
@@ -55,6 +66,7 @@ export default async function ParentPage() {
       domain: a.domain,
       accuracy: a.accuracy,
       averageAccuracy: a.averageAccuracy,
+      recentAccuracy: a.recentAccuracy,
       totalTimeSeconds: a.totalTimeSeconds,
       avgTimeSeconds: a.avgTimeSeconds,
       attemptsCount: a.attemptsCount,
@@ -69,6 +81,7 @@ export default async function ParentPage() {
       name: sp.skill.name,
       proficiency: sp.proficiency,
     })),
+    curriculum: curriculumStatusList[idx],
   }));
 
   const serializedWorksheets = worksheets.map((w) => ({

@@ -33,10 +33,10 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
   const themeIdx = (studentId.charCodeAt(studentId.length - 1) + profile.totalXP) % THEMES.length;
   const theme = THEMES[themeIdx];
 
-  // Build domain accuracy lookup
-  const domainAccMap: Record<string, number> = {};
+  // Build domain level lookup (Beginner/Intermediate/Advanced/Challenge, including parent overrides)
+  const domainLevelMap: Record<string, string> = {};
   domainAnalytics.forEach((d) => {
-    domainAccMap[d.domain.toLowerCase()] = d.averageAccuracy;
+    domainLevelMap[d.domain.toLowerCase()] = d.difficulty;
   });
 
   // Prerequisites are stored as skill IDs; the AI needs their human-readable names
@@ -45,12 +45,13 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
   // Only real curriculum skills (not grade fallbacks) can be marked as mastered
   const trackableSkillId = (id: string) => (getCurriculumSkillById(id) ? id : undefined);
 
+  // Section difficulty follows the domain's current level, so level-ups (and parent overrides)
+  // shown in the Learning Engine actually change the next worksheet
+  const LEVEL_OFFSET: Record<string, number> = { Beginner: -2, Intermediate: 0, Advanced: 1, Challenge: 2 };
   const getDifficulty = (domainName: string, base: number): number => {
-    const acc = domainAccMap[domainName.toLowerCase()];
-    if (acc === undefined) return base;
-    if (acc < 50) return Math.max(3, base - 2); // Weak domain -> support
-    if (acc > 85) return Math.min(10, base + 2); // Strong domain -> challenge
-    return base;
+    const level = domainLevelMap[domainName.toLowerCase()];
+    const offset = level !== undefined ? LEVEL_OFFSET[level] ?? 0 : 0;
+    return Math.min(10, Math.max(1, base + offset));
   };
 
   const constraints = GRADE_CONSTRAINTS[gradeKey] || GRADE_CONSTRAINTS["5th Class"];
