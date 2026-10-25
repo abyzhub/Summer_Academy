@@ -22,6 +22,10 @@ interface CallOpenAIOptions {
   mockSection?: LessonPlanSection;
 }
 
+function supportsTemperature(model: string): boolean {
+  return !/^(gpt-5|o\d)/i.test(model);
+}
+
 export async function callOpenAIAndLog({
   service,
   studentId,
@@ -60,8 +64,11 @@ export async function callOpenAIAndLog({
           { role: "user", content: userPrompt },
         ],
         response_format: jsonFormat ? { type: "json_object" } : undefined,
-        // Lower temperature for content that must be correct; graders should be consistent
-        temperature: service === "AnswerGrader" ? 0.2 : service === "WorksheetGenerator" ? 0.4 : 0.7,
+        // Lower temperature for content that must be correct; graders should be consistent.
+        // Reasoning models (gpt-5*, o-series) reject custom temperatures, so omit it for them.
+        ...(supportsTemperature(selectedModel)
+          ? { temperature: service === "AnswerGrader" ? 0.2 : service === "WorksheetGenerator" ? 0.4 : 0.7 }
+          : {}),
       });
 
       responseText = response.choices[0]?.message?.content || "";
