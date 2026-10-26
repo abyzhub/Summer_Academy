@@ -13,9 +13,10 @@ async function main() {
   await prisma.aIWorksheet.deleteMany();
   await prisma.aILog.deleteMany();
   await prisma.lessonPlan.deleteMany();
-  await prisma.skillProgress.deleteMany();
   await prisma.worksheetDraft.deleteMany();
-  await prisma.curriculumProgress.deleteMany();
+  // Skill progress is cleared, but the skills parents chose for each child are kept
+  await prisma.studentSkill.updateMany({ data: { questionsAttempted: 0, questionsCorrect: 0, recentResults: "", masteredAt: null } });
+  await prisma.studentSkill.updateMany({ where: { status: "MASTERED" }, data: { status: "LEARNING" } });
 
   // Delete custom/old assigned worksheets (questions cascade) except default core seeds, and restore archived seeds
   await prisma.worksheet.updateMany({

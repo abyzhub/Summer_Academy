@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getStudentById } from "@/repositories/student.repository";
 import { getWorksheetsForStudent } from "@/repositories/worksheet.repository";
 import { getLatestDraftForStudent } from "@/repositories/draft.repository";
+import { getStudentSkills, toSkillChips } from "@/repositories/student-skill.repository";
 import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { LearningEngineCard } from "@/components/learning/LearningEngineCard";
 import { ResumeSessionBanner } from "@/components/worksheet/ResumeSessionBanner";
@@ -36,9 +37,10 @@ export default async function StudentDashboardPage({ params }: PageProps) {
   }
 
   // Fetch worksheets for this student's grade (excluding archived ones and siblings' AI worksheets)
-  const [worksheets, latestDraft] = await Promise.all([
+  const [worksheets, latestDraft, studentSkills] = await Promise.all([
     getWorksheetsForStudent(student),
     getLatestDraftForStudent(student.id),
+    getStudentSkills(student.id),
   ]);
   const unlockedBadges = student.badges;
 
@@ -80,6 +82,7 @@ export default async function StudentDashboardPage({ params }: PageProps) {
           currentStreak={student.currentStreak}
           highestStreak={student.highestStreak}
           analytics={domainAnalytics as unknown as import("@/components/learning/LearningEngineCard").DomainAnalyticItem[]}
+          skillsBySubject={toSkillChips(studentSkills)}
         />
       </section>
 
@@ -247,28 +250,43 @@ export default async function StudentDashboardPage({ params }: PageProps) {
               Skill Proficiency
             </h2>
             
-            {student.skillProgress.length === 0 ? (
-              <div className="text-center py-4 text-xs text-muted-foreground font-medium">
-                No skill progress tracked yet. Complete worksheets to level up your skills!
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {student.skillProgress.map((sp) => (
-                  <div key={sp.id} className="space-y-1.5">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span className="text-foreground">{sp.skill.name}</span>
-                      <span className="text-muted-foreground">{Math.round(sp.proficiency)}%</span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-secondary overflow-hidden border border-border/40">
-                      <div 
-                        className="h-full rounded-full bg-primary" 
-                        style={{ width: `${sp.proficiency}%` }}
-                      />
-                    </div>
+            {(() => {
+              // Skills being worked on (with practice) and mastered skills; untouched future skills stay hidden
+              const shown = studentSkills.filter((sk) => sk.status === "MASTERED" || (sk.status === "LEARNING" && (sk.isNext || sk.recentTotal > 0)));
+              if (shown.length === 0) {
+                return (
+                  <div className="text-center py-4 text-xs text-muted-foreground font-medium">
+                    No skill progress tracked yet. Complete worksheets to level up your skills!
                   </div>
-                ))}
-              </div>
-            )}
+                );
+              }
+              return (
+                <div className="space-y-4">
+                  {shown.map((sk) => {
+                    const pct = sk.status === "MASTERED" ? 100 : sk.recentPct ?? 0;
+                    return (
+                      <div key={sk.id} className="space-y-1.5">
+                        <div className="flex justify-between gap-2 text-xs font-bold">
+                          <span className="text-foreground">
+                            {sk.status === "MASTERED" ? "🏆 " : sk.focus ? "⭐ " : ""}
+                            {sk.name}
+                          </span>
+                          <span className="text-muted-foreground shrink-0">
+                            {sk.status === "MASTERED" ? "Mastered" : sk.recentTotal === 0 ? "Up next" : `${pct}%`}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-secondary overflow-hidden border border-border/40">
+                          <div
+                            className={`h-full rounded-full ${sk.status === "MASTERED" ? "bg-emerald-500" : "bg-primary"}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </section>
 
           {/* Badges Earned Card */}

@@ -1,29 +1,9 @@
-export type LearningDomain =
-  | "Grammar"
-  | "Spelling"
-  | "Vocabulary"
-  | "Reading"
-  | "Inference"
-  | "Maths"
-  | "Long Division"
-  | "Fractions"
-  | "Decimals"
-  | "Geography"
-  | "Writing";
+import { SUBJECTS, Subject, isSubject } from "@/lib/curriculum/frameworks";
 
-export const ALL_LEARNING_DOMAINS: LearningDomain[] = [
-  "Grammar",
-  "Spelling",
-  "Vocabulary",
-  "Reading",
-  "Inference",
-  "Maths",
-  "Long Division",
-  "Fractions",
-  "Decimals",
-  "Geography",
-  "Writing",
-];
+/** Learning Engine cards are subjects; finer topics (division, fractions, inference...) are skills inside them. */
+export type LearningDomain = Subject;
+
+export const ALL_LEARNING_DOMAINS: LearningDomain[] = [...SUBJECTS];
 
 export type RecommendationType =
   | "Increase difficulty"
@@ -39,9 +19,17 @@ export interface RecommendationResult {
 
 const DIFFICULTY_LADDER = ["Beginner", "Intermediate", "Advanced", "Challenge"] as const;
 
+const SUBJECT_ALIASES: Record<string, Subject> = {
+  comprehension: "Reading",
+  "creative writing": "Writing",
+  math: "Maths",
+  mathematics: "Maths",
+};
+
 /**
- * Determine which learning domains a question belongs to.
- * Keywords are matched on word boundaries so e.g. "summer" doesn't count as "sum" or "already" as "read".
+ * Determine which subjects a question counts towards.
+ * A section whose subject is a known subject decides it directly; mixed sections (e.g. "Challenge Star")
+ * fall back to keywords, matched on word boundaries so "summer" doesn't count as "sum".
  */
 export function classifyQuestionDomains(
   sectionTitle: string,
@@ -49,72 +37,41 @@ export function classifyQuestionDomains(
   questionText: string,
   questionType: string
 ): LearningDomain[] {
+  const declared = isSubject(sectionSubject) ? sectionSubject : SUBJECT_ALIASES[sectionSubject.trim().toLowerCase()];
+  if (declared) return [declared];
+
   const domains: Set<LearningDomain> = new Set();
   const text = (questionText + " " + sectionTitle + " " + sectionSubject).toLowerCase();
   const subject = (sectionSubject + " " + sectionTitle).toLowerCase();
   const has = (pattern: RegExp) => pattern.test(text);
 
-  // Grammar
   if (has(/\b(grammar|verbs?|nouns?|adjectives?|adverbs?|pronouns?|punctuation|semicolons?|commas?|apostrophes?|tenses?|conjunctions?)\b/)) {
     domains.add("Grammar");
   }
-
-  // Spelling
   if (has(/\b(spell|spelling|spelled|spelt|missing letters?)\b/)) {
     domains.add("Spelling");
   }
-
-  // Vocabulary
   if (has(/\b(vocab|vocabulary|definitions?|meanings?|synonyms?|antonyms?|opposites?)\b/)) {
     domains.add("Vocabulary");
   }
-
-  // Reading & Inference
   if (/\b(reading|comprehension)\b/.test(subject) || has(/\b(passage|author|according to the (text|story|passage))\b/)) {
     domains.add("Reading");
-    if (has(/\b(why|infer|inference|suggests?|reasons?|explain)\b/)) {
-      domains.add("Inference");
-    }
   }
-
-  // Long Division
-  if (has(/\b(divide|divided|division|share[sd]? equally)\b/) || text.includes("÷")) {
-    domains.add("Long Division");
-    domains.add("Maths");
-  }
-
-  // Fractions
-  if (has(/\b(fractions?|denominators?|numerators?|halves|quarters?)\b/) || has(/\b\d+\s*\/\s*\d+\b/)) {
-    domains.add("Fractions");
-    domains.add("Maths");
-  }
-
-  // Decimals
-  if (has(/\b(decimals?|tenths|hundredths)\b/) || has(/\b\d+\.\d+\b/)) {
-    domains.add("Decimals");
-    domains.add("Maths");
-  }
-
-  // Maths (General)
   if (
     /\bmaths?\b/.test(subject) ||
-    has(/\b(maths?|calculate|add|addition|sum|total|subtract|minus|plus|multiply|times|solve)\b/) ||
+    has(/\b(maths?|calculate|add|addition|sum|total|subtract|minus|plus|multiply|times|solve|divide|divided|division|fractions?|decimals?)\b/) ||
+    /[÷×]/.test(text) ||
     questionType === "NUMBER_INPUT"
   ) {
     domains.add("Maths");
   }
-
-  // Geography
   if (has(/\b(geography|capitals?|country|countries|oceans?|seas?|continents?|rivers?|mountains?|maps?)\b/)) {
     domains.add("Geography");
   }
-
-  // Writing
   if (has(/\b(essay|story|write|writing|describe|paragraph)\b/) || questionType === "LONG_TEXT" || questionType === "PARAGRAPH_ANSWER") {
     domains.add("Writing");
   }
 
-  // Fallback defaults based on subject
   if (domains.size === 0) {
     if (subject.includes("math")) domains.add("Maths");
     else if (subject.includes("eng") || subject.includes("grammar")) domains.add("Grammar");

@@ -9,7 +9,9 @@ export const openai = openaiApiKey
   : null;
 
 interface CallOpenAIOptions {
-  service: "LessonPlanner" | "WorksheetGenerator" | "AnswerGrader";
+  service: "LessonPlanner" | "WorksheetGenerator" | "AnswerGrader" | "SkillNormalizer";
+  /** Offline response to use when no API key is configured (overrides the built-in mocks) */
+  mockResponse?: string;
   studentId?: string;
   systemPrompt: string;
   userPrompt: string;
@@ -37,6 +39,7 @@ export async function callOpenAIAndLog({
   curriculumTarget,
   validationResult,
   mockSection,
+  mockResponse,
 }: CallOpenAIOptions): Promise<string> {
   const selectedModel = openai ? (process.env.OPENAI_MODEL || "gpt-4o-mini") : "mock-runner";
   const fullPromptLog = `--- SYSTEM PROMPT ---\n${systemPrompt}\n\n--- USER PROMPT ---\n${userPrompt}`;
@@ -80,7 +83,7 @@ export async function callOpenAIAndLog({
   } else {
     // Deterministic mock fallback when OPENAI_API_KEY is not configured
     console.log("⚠️ OPENAI_API_KEY not configured. Falling back to mock runner response.");
-    responseText = mockSection ? generateMockSectionResponse(mockSection) : generateMockResponse(service);
+    responseText = mockResponse ?? (mockSection ? generateMockSectionResponse(mockSection) : generateMockResponse(service));
     tokensUsed = 150;
   }
 

@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getWorksheetDefinitionById, evaluateWorksheetAttempt } from "@/lib/worksheet-loader";
 import { classifyQuestionDomains } from "@/lib/learning-engine";
-import { recordCurriculumProgress } from "@/repositories/curriculum.repository";
+import { recordSkillProgress } from "@/repositories/student-skill.repository";
 import { updateDomainAnalyticsForAttempt, DomainAttemptStats } from "@/repositories/analytics.repository";
 import { normalizeSection } from "@/lib/worksheet-normalizer";
 import { buildSolutions } from "@/lib/worksheet-public";
@@ -29,22 +29,6 @@ export class StudentNotFoundError extends Error {
 }
 
 const MAX_ELAPSED_SECONDS = 24 * 60 * 60;
-// How strongly one attempt moves a skill's proficiency towards that attempt's accuracy
-const SKILL_LEARNING_RATE = 0.3;
-
-const DOMAIN_SKILL_CATEGORY: Record<string, string> = {
-  Maths: "Math",
-  "Long Division": "Math",
-  Fractions: "Math",
-  Decimals: "Math",
-  Grammar: "English",
-  Spelling: "English",
-  Vocabulary: "English",
-  Reading: "English",
-  Inference: "English",
-  Writing: "English",
-  Geography: "Science",
-};
 
 export async function getWorksheets() {
   return prisma.worksheet.findMany({
@@ -403,36 +387,8 @@ export async function submitWorksheetAttempt(params: {
         });
       }
 
-      // Update skill progress only for the skill categories this worksheet actually covered,
-      // moving proficiency towards this attempt's accuracy (so it can go down as well as up)
-      const categoryStats: Record<string, { total: number; correct: number }> = {};
-      Object.entries(domainStats).forEach(([domain, stats]) => {
-        const category = DOMAIN_SKILL_CATEGORY[domain];
-        if (!category) return;
-        categoryStats[category] = categoryStats[category] || { total: 0, correct: 0 };
-        categoryStats[category].total += stats.totalQuestions;
-        categoryStats[category].correct += stats.correctCount;
-      });
-
-      const skills = await tx.skill.findMany({
-        where: { gradeLevel: currentStudent.grade, category: { in: Object.keys(categoryStats) } },
-      });
-
-      for (const skill of skills) {
-        const stats = categoryStats[skill.category];
-        const categoryAccuracy = stats.total > 0 ? (stats.correct / stats.total) * 100 : 0;
-        const existingProgress = await tx.skillProgress.findUnique({
-          where: { studentId_skillId: { studentId, skillId: skill.id } },
-        });
-        const previous = existingProgress?.proficiency ?? 0;
-        const proficiency = Math.round(Math.min(100, Math.max(0, previous + (categoryAccuracy - previous) * SKILL_LEARNING_RATE)) * 10) / 10;
-
-        await tx.skillProgress.upsert({
-          where: { studentId_skillId: { studentId, skillId: skill.id } },
-          update: { proficiency },
-          create: { studentId, skillId: skill.id, proficiency },
-        });
-      }
+      // Skill progress: sections that targeted one of the child's skills update its mastery window
+      await recordSkillProgress(tx, studentId, definition, evalResult.questionResults);
 
       // Check badges
       const newBadgesToConnect: string[] = [];
@@ -451,17 +407,11 @@ export async function submitWorksheetAttempt(params: {
       });
       thresholdBadges.forEach((tb) => newBadgesToConnect.push(tb.id));
 
-      // Curriculum progression (rolling per-skill mastery)
-      const completedBefore = parseJsonArray(currentStudent.completedConcepts).map(String);
-      const completedConcepts = await recordCurriculumProgress(tx, studentId, definition, evalResult.questionResults, completedBefore);
-      const conceptsBefore = completedBefore.length;
-
       await tx.student.update({
         where: { id: studentId },
         data: {
           totalXP: newXP,
           badges: { connect: newBadgesToConnect.map((id) => ({ id })) },
-          ...(completedConcepts.length > conceptsBefore ? { completedConcepts: JSON.stringify(completedConcepts) } : {}),
         },
       });
 

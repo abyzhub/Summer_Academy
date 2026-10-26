@@ -6,7 +6,7 @@ import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
 import { ParentDashboard } from "@/components/ParentDashboard";
 import { ParentPinGate } from "@/components/parent/ParentPinGate";
 import { isParentAuthenticated } from "@/lib/parent-session";
-import { getCurriculumStatus } from "@/repositories/curriculum.repository";
+import { getStudentSkills, toSkillChips } from "@/repositories/student-skill.repository";
 
 export const dynamic = "force-dynamic";
 
@@ -31,19 +31,10 @@ export default async function ParentPage() {
   ]);
 
   // Fetch domain analytics for each student
-  const studentAnalyticsList = await Promise.all(
-    students.map((s) => getStudentDomainAnalytics(s.id))
-  );
-  const curriculumStatusList = await Promise.all(
-    students.map((s) => {
-      let completed: string[] = [];
-      try {
-        const parsed = JSON.parse(s.completedConcepts);
-        if (Array.isArray(parsed)) completed = parsed.map(String);
-      } catch {}
-      return getCurriculumStatus(s.id, s.grade, completed);
-    })
-  );
+  const [studentAnalyticsList, studentSkillsList] = await Promise.all([
+    Promise.all(students.map((s) => getStudentDomainAnalytics(s.id))),
+    Promise.all(students.map((s) => getStudentSkills(s.id))),
+  ]);
 
   const serializedSettings = {
     newPin: "",
@@ -61,6 +52,7 @@ export default async function ParentPage() {
     currentStreak: s.currentStreak || 0,
     highestStreak: s.highestStreak || 0,
     badgesCount: s.badges.length,
+    skillsBySubject: toSkillChips(studentSkillsList[idx] || []),
     analytics: (studentAnalyticsList[idx] || []).map((a) => ({
       id: a.id,
       domain: a.domain,
@@ -77,11 +69,6 @@ export default async function ParentPage() {
       recommendation: a.recommendation as import("@/components/learning/LearningEngineCard").DomainAnalyticItem["recommendation"],
       recReason: a.recReason,
     })),
-    skills: (s.skillProgress || []).map((sp) => ({
-      name: sp.skill.name,
-      proficiency: sp.proficiency,
-    })),
-    curriculum: curriculumStatusList[idx],
   }));
 
   const serializedWorksheets = worksheets.map((w) => ({

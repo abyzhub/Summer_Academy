@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { syncBaselineSkills, pauseOtherGradeBaselines } from "@/repositories/student-skill.repository";
 
 export async function getStudents() {
   return prisma.student.findMany({
@@ -10,7 +11,7 @@ export async function getStudents() {
           worksheetId: true,
         },
       },
-      skillProgress: {
+      skills: {
         include: {
           skill: true,
         },
@@ -38,7 +39,7 @@ export async function getStudentById(id: string) {
           startDate: "desc",
         },
       },
-      skillProgress: {
+      skills: {
         include: {
           skill: true,
         },
@@ -53,18 +54,28 @@ export async function getStudentById(id: string) {
   });
 }
 
-/** Updates the nickname, and the grade only when one is given (renaming must never reset the grade). */
+/**
+ * Updates the nickname, and the grade only when one is given (renaming must never reset the grade).
+ * A grade change adds the new grade's baseline skills and pauses unmastered ones from the old grade.
+ */
 export async function updateStudentProfile(studentId: string, name: string, grade?: string) {
-  return prisma.student.update({
-    where: { id: studentId },
-    data: {
-      name: name.trim(),
-      ...(grade ? { grade: grade.trim() } : {}),
-    },
-    include: {
-      theme: true,
-      badges: true,
-    },
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.student.update({
+      where: { id: studentId },
+      data: {
+        name: name.trim(),
+        ...(grade ? { grade: grade.trim() } : {}),
+      },
+      include: {
+        theme: true,
+        badges: true,
+      },
+    });
+    if (grade) {
+      await syncBaselineSkills(tx, studentId);
+      await pauseOtherGradeBaselines(tx, studentId, updated.grade);
+    }
+    return updated;
   });
 }
 
@@ -85,7 +96,7 @@ export async function createStudent(name: string, grade: string) {
       throw new StudentLimitError("Maximum of 2 kids profiles allowed.");
     }
 
-    return tx.student.create({
+    const student = await tx.student.create({
       data: {
         name: name.trim(),
         grade: grade.trim(),
@@ -103,6 +114,9 @@ export async function createStudent(name: string, grade: string) {
         badges: true,
       },
     });
+    // Starting point: the grade-level baseline skills of the child's curriculum
+    await syncBaselineSkills(tx, student.id);
+    return student;
   }, { isolationLevel: "Serializable" });
 }
 

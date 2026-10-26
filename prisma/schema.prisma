@@ -30,17 +30,16 @@ model Student {
   updatedAt                DateTime @updatedAt
 
   // Relations
-  badges             Badge[] // Many-to-many implicit relationship with Badge
-  xpEvents           XPEvent[]
-  attempts           WorksheetAttempt[]
-  skillProgress      SkillProgress[]
-  domainAnalytics    DomainAnalytics[]
-  aiWorksheets       AIWorksheet[]
-  lessonPlans        LessonPlan[]
-  theme              Theme?
-  answers            Answer[]
-  drafts             WorksheetDraft[]
-  curriculumProgress CurriculumProgress[]
+  badges          Badge[] // Many-to-many implicit relationship with Badge
+  xpEvents        XPEvent[]
+  attempts        WorksheetAttempt[]
+  skills          StudentSkill[]
+  domainAnalytics DomainAnalytics[]
+  aiWorksheets    AIWorksheet[]
+  lessonPlans     LessonPlan[]
+  theme           Theme?
+  answers         Answer[]
+  drafts          WorksheetDraft[]
 }
 
 model Worksheet {
@@ -110,25 +109,43 @@ model XPEvent {
   createdAt   DateTime @default(now())
 }
 
+// Skill library: framework baselines (seeded) plus skills parents create
 model Skill {
-  id         String   @id @default(cuid())
-  name       String   @unique
-  category   String // e.g., "Math", "Reading"
-  gradeLevel String // e.g., "2nd Class"
-  createdAt  DateTime @default(now())
+  id               String   @id @default(cuid())
+  framework        String // e.g. "ie-primary", or "custom" for parent-created skills
+  gradeLevel       String // e.g. "2nd Class"
+  subject          String // One of SUBJECTS in lib/curriculum/frameworks.ts
+  name             String
+  description      String   @default("")
+  sortOrder        Int      @default(0) // Teaching order within a subject
+  prerequisites    String   @default("[]") // JSON array of Skill ids
+  difficulty       Int      @default(5) // 1-10
+  masteryThreshold Int      @default(80) // Recent accuracy % needed to master
+  source           String   @default("STANDARD") // STANDARD | PARENT
+  createdAt        DateTime @default(now())
 
   // Relations
-  progress SkillProgress[]
+  studentSkills StudentSkill[]
+
+  @@unique([framework, gradeLevel, name])
 }
 
-model SkillProgress {
-  id          String   @id @default(cuid())
-  studentId   String
-  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  skillId     String
-  skill       Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
-  proficiency Float    @default(0.0) // 0.0 to 100.0
-  lastUpdated DateTime @default(now()) @updatedAt
+// A child's active skill list with rolling mastery evidence
+model StudentSkill {
+  id                 String    @id @default(cuid())
+  studentId          String
+  student            Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  skillId            String
+  skill              Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  status             String    @default("LEARNING") // LEARNING | MASTERED | PAUSED
+  focus              Boolean   @default(false) // Parent priority: taught first and more often
+  addedBy            String    @default("BASELINE") // BASELINE | PARENT
+  questionsAttempted Int       @default(0)
+  questionsCorrect   Int       @default(0)
+  recentResults      String    @default("") // Most recent question outcomes, "1" correct / "0" wrong, newest last
+  masteredAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   @@unique([studentId, skillId])
 }
@@ -137,7 +154,7 @@ model DomainAnalytics {
   id               String   @id @default(cuid())
   studentId        String
   student          Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  domain           String // "Grammar", "Spelling", "Vocabulary", "Reading", "Inference", "Maths", "Long Division", "Fractions", "Decimals", "Geography", "Writing"
+  domain           String // A subject from SUBJECTS (Maths, Reading, Writing, Grammar, Spelling, Vocabulary, Geography)
   accuracy         Float    @default(0.0) // 0.0 to 100.0%
   averageAccuracy  Float    @default(0.0) // Running average
   recentAccuracy   Float    @default(0.0) // Recency-weighted accuracy that drives level changes
@@ -247,20 +264,4 @@ model WorksheetDraft {
   updatedAt   DateTime  @updatedAt
 
   @@unique([studentId, worksheetId])
-}
-
-// Rolling mastery evidence for one CurriculumMap skill (see lib/curriculum/CurriculumMap.ts)
-model CurriculumProgress {
-  id                 String    @id @default(cuid())
-  studentId          String
-  student            Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  skillId            String // CurriculumMap skill id, e.g. "g5_gram_1"
-  questionsAttempted Int       @default(0)
-  questionsCorrect   Int       @default(0)
-  recentResults      String    @default("") // Most recent question outcomes, "1" correct / "0" wrong, newest last
-  mastered           Boolean   @default(false)
-  masteredAt         DateTime?
-  updatedAt          DateTime  @updatedAt
-
-  @@unique([studentId, skillId])
 }

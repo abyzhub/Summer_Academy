@@ -1,6 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import summerMastery5th from "../src/data/worksheets/summer_mastery_5th.json";
 import juniorExplorer2nd from "../src/data/worksheets/junior_explorer_2nd.json";
+import { IE_PRIMARY_SKILLS } from "../src/data/curriculum/ie-primary";
+import { syncBaselineSkills } from "../src/repositories/student-skill.repository";
 
 const prisma = new PrismaClient();
 
@@ -40,24 +42,21 @@ async function main() {
     });
   }
 
-  // 3. Create default skills if missing
-  const skills = [
-    { name: "Double Digit Addition", category: "Math", gradeLevel: "2nd Class" },
-    { name: "Subtraction with Borrowing", category: "Math", gradeLevel: "2nd Class" },
-    { name: "Reading Comprehension", category: "English", gradeLevel: "2nd Class" },
-    { name: "Spelling & Vocabulary", category: "English", gradeLevel: "2nd Class" },
-    { name: "Fractions & Decimals", category: "Math", gradeLevel: "5th Class" },
-    { name: "Long Division & Multiplication", category: "Math", gradeLevel: "5th Class" },
-    { name: "Solar System & Space", category: "Science", gradeLevel: "5th Class" },
-    { name: "Reading Analysis", category: "English", gradeLevel: "5th Class" },
-  ];
-
-  for (const s of skills) {
-    await prisma.skill.upsert({
-      where: { name: s.name },
-      update: {},
-      create: s,
-    });
+  // 3. Skill library: curriculum framework baselines (kept in sync with the seed files)
+  for (const skill of IE_PRIMARY_SKILLS) {
+    const data = {
+      framework: "ie-primary",
+      gradeLevel: skill.gradeLevel,
+      subject: skill.subject,
+      name: skill.name,
+      description: skill.description,
+      sortOrder: skill.sortOrder,
+      prerequisites: JSON.stringify(skill.prerequisites),
+      difficulty: skill.difficulty,
+      masteryThreshold: skill.masteryThreshold,
+      source: "STANDARD",
+    };
+    await prisma.skill.upsert({ where: { id: skill.id }, update: data, create: { id: skill.id, ...data } });
   }
 
   // 4. Create default Students ONLY if none exist
@@ -126,6 +125,11 @@ async function main() {
         },
       });
     }
+  }
+
+  // 6. Every child starts from their grade's baseline skills
+  for (const student of await prisma.student.findMany({ select: { id: true } })) {
+    await syncBaselineSkills(prisma, student.id);
   }
 
   console.log("Database seed check complete!");

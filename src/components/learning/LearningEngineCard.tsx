@@ -31,8 +31,18 @@ export interface DomainAnalyticItem {
   recReason?: string | null;
 }
 
+export interface SubjectSkillChip {
+  name: string;
+  status: string; // LEARNING | MASTERED | PAUSED
+  isNext: boolean;
+  focus: boolean;
+  recentPct: number | null;
+}
+
 interface Props {
   studentName: string;
+  /** Skills inside each subject card, keyed by subject */
+  skillsBySubject?: Record<string, SubjectSkillChip[]>;
   currentStreak: number;
   highestStreak: number;
   analytics: DomainAnalyticItem[];
@@ -45,6 +55,7 @@ export function LearningEngineCard({
   highestStreak,
   analytics,
   onUpdateDifficulty,
+  skillsBySubject,
 }: Props) {
   // Compute overall stats across all domains
   const totalAttempts = analytics.reduce((acc, a) => acc + a.attemptsCount, 0);
@@ -246,6 +257,38 @@ export function LearningEngineCard({
                   <span className="text-primary">+{item.totalXP}</span>
                 </div>
               </div>
+
+              {/* Skills inside this subject */}
+              {(() => {
+                const chips = (skillsBySubject?.[item.domain] || []).filter((c) => c.status !== "PAUSED");
+                if (chips.length === 0) return null;
+                const mastered = chips.filter((c) => c.status === "MASTERED").length;
+                return (
+                  <div className="space-y-1.5">
+                    <span className="text-[9px] text-muted-foreground block uppercase font-bold">
+                      Skills · {mastered}/{chips.length} mastered
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {chips.map((c) => (
+                        <span
+                          key={c.name}
+                          title={c.recentPct !== null ? `Recent accuracy ${c.recentPct}%` : "Not practised yet"}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                            c.status === "MASTERED"
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                              : c.isNext
+                              ? "bg-primary/10 text-primary border-primary/40"
+                              : "bg-secondary/40 text-muted-foreground border-border"
+                          }`}
+                        >
+                          {c.status === "MASTERED" ? "✓ " : c.focus ? "★ " : c.isNext ? "▶ " : ""}
+                          {c.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Reason explanation text */}
               {item.recReason && (

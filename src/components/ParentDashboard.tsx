@@ -23,13 +23,12 @@ import {
   Moon,
   Palette
 } from "lucide-react";
-import { LearningEngineCard, DomainAnalyticItem } from "@/components/learning/LearningEngineCard";
+import { LearningEngineCard, DomainAnalyticItem, SubjectSkillChip } from "@/components/learning/LearningEngineCard";
 import { ParentAIApproval } from "@/components/parent/ParentAIApproval";
 import { SkillRadarChart } from "@/components/parent/SkillRadarChart";
 import { ActivityHeatmap } from "@/components/parent/ActivityHeatmap";
 import { ExportReportModal } from "@/components/parent/ExportReportModal";
-import { CurriculumProgressCard } from "@/components/parent/CurriculumProgressCard";
-import type { CurriculumDomainStatus } from "@/repositories/curriculum.repository";
+import { StudentSkillsManager } from "@/components/parent/StudentSkillsManager";
 import { useTheme } from "@/components/ThemeProvider";
 import { useRouter } from "next/navigation";
 
@@ -42,8 +41,7 @@ interface StudentStats {
   highestStreak: number;
   badgesCount: number;
   analytics?: DomainAnalyticItem[];
-  skills?: Array<{ name: string; proficiency: number }>;
-  curriculum?: CurriculumDomainStatus[];
+  skillsBySubject?: Record<string, SubjectSkillChip[]>;
 }
 
 interface WorksheetItem {
@@ -628,11 +626,10 @@ export function ParentDashboard({
                 Skill Radar Profile
               </h3>
               <SkillRadarChart
-                skills={
-                  activeStudent?.skills && activeStudent.skills.length > 0
-                    ? activeStudent.skills
-                    : activeAnalytics.map((a) => ({ name: a.domain, proficiency: a.averageAccuracy }))
-                }
+                skills={activeAnalytics.map((a) => ({
+                  name: a.domain,
+                  proficiency: a.attemptsCount > 0 ? a.recentAccuracy ?? a.averageAccuracy : 0,
+                }))}
               />
             </div>
 
@@ -703,13 +700,19 @@ export function ParentDashboard({
                 currentStreak={activeStudent?.currentStreak || 0}
                 highestStreak={activeStudent?.highestStreak || 0}
                 analytics={activeAnalytics}
+                skillsBySubject={activeStudent?.skillsBySubject}
                 onUpdateDifficulty={handleUpdateDomainDifficulty}
               />
 
-              <CurriculumProgressCard
-                studentName={activeStudent?.name || "Student"}
-                status={activeStudent?.curriculum || []}
-              />
+              {activeStudent && (
+                <StudentSkillsManager
+                  key={activeStudent.id}
+                  studentId={activeStudent.id}
+                  studentName={activeStudent.name}
+                  studentGrade={activeStudent.grade}
+                  onSkillsChanged={() => router.refresh()}
+                />
+              )}
             </div>
           </div>
         </div>

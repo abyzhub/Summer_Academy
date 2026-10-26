@@ -24,8 +24,12 @@ export interface ExpandedStudentProfile {
  * Fetches expanded student profile from DB with parsed arrays and defaults.
  */
 export async function getExpandedStudentProfile(studentId: string): Promise<ExpandedStudentProfile> {
-  const student = await prisma.student.findUnique({ where: { id: studentId } });
+  const student = await prisma.student.findUnique({
+    where: { id: studentId },
+    include: { skills: { where: { status: "MASTERED" }, include: { skill: true } } },
+  });
   if (!student) throw new Error(`Student not found: ${studentId}`);
+  const masteredSkillNames = student.skills.map((s) => s.skill.name);
 
   const parseJsonArray = (val: string, fallback: string[]): string[] => {
     try {
@@ -50,7 +54,8 @@ export async function getExpandedStudentProfile(studentId: string): Promise<Expa
     currentWeaknesses: parseJsonArray(student.currentWeaknesses, ["Long Division", "Punctuation"]),
     difficultyPreference: student.difficultyPreference || "One notch above school grade level",
     currentProgression: student.currentProgression || "Grade 5 Standard Mastery & Acceleration",
-    completedConcepts: parseJsonArray(student.completedConcepts, ["Basic Multiplication", "Noun & Verb Identification", "Capitalization"]),
+    // Skills mastered in the app are the reliable record; the profile field is a fallback for new students
+    completedConcepts: masteredSkillNames.length > 0 ? masteredSkillNames : parseJsonArray(student.completedConcepts, []),
     conceptsNotYetIntroduced: parseJsonArray(student.conceptsNotYetIntroduced, ["Calculus", "Subjunctive Mood", "Organic Chemistry"]),
     totalXP: student.totalXP,
     currentStreak: student.currentStreak,
