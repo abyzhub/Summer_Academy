@@ -16,7 +16,10 @@ import {
   Trophy,
   Star,
   BookOpen,
-  X
+  X,
+  Monitor,
+  Printer,
+  PenLine
 } from "lucide-react";
 import { 
   WorksheetSection, 
@@ -28,6 +31,7 @@ import { QuestionRenderer } from "@/components/worksheet/QuestionRenderer";
 import { TimerDisplay } from "@/components/worksheet/TimerDisplay";
 import { AutoSaveStatus, SaveState } from "@/components/autosave/AutoSaveStatus";
 import { MultiTabProtectionModal } from "@/components/autosave/MultiTabProtectionModal";
+import { PaperModeSession } from "@/components/worksheet/PaperModeSession";
 import { BadgeUnlockModal } from "@/components/gamification/BadgeUnlockModal";
 import { triggerWorksheetConfetti } from "@/components/gamification/ConfettiEffect";
 import { normalizeQuestionText, isInstructionText } from "@/lib/worksheet-normalizer";
@@ -102,6 +106,8 @@ export function WorksheetSession({
   const [elapsedTime, setElapsedTime] = useState(0);
   // The timer mounts only after any draft is restored, so it starts from the restored time
   const [draftRestored, setDraftRestored] = useState(false);
+  // Chosen per session: on screen, or on paper (printed sheet / plain paper) with a photo at the end
+  const [mode, setMode] = useState<null | "screen" | "paper-printed" | "paper-plain">(initialResult || previewMode ? "screen" : null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<ResultData | null>(initialResult || null);
   const [error, setError] = useState<string | null>(null);
@@ -161,6 +167,8 @@ export function WorksheetSession({
       setElapsedTime(restoredSeconds);
       elapsedRef.current = restoredSeconds;
       setSaveState("saved");
+      // An on-screen draft in progress: continue on screen
+      if (Object.keys(newest.answers).length > 0) setMode("screen");
     }
     setDraftRestored(true);
     // Only on mount / when switching worksheet
@@ -350,8 +358,12 @@ export function WorksheetSession({
   };
 
   // Submission handler
-  const handleSubmit = async () => {
+  const handleSubmit = async (paperAnswers?: StudentAnswersMap) => {
     if (isSubmitting || previewMode) return;
+    if (paperAnswers) {
+      answersRef.current = paperAnswers;
+      setAnswers(paperAnswers);
+    }
     setIsSubmitting(true);
     setError(null);
 
@@ -379,6 +391,7 @@ export function WorksheetSession({
           answers: submissionPayload,
           elapsedTime: elapsedRef.current,
           submissionId: submissionIdRef.current,
+          source: paperAnswers ? "PAPER" : "SCREEN",
         }),
       });
 
@@ -431,6 +444,7 @@ export function WorksheetSession({
     } catch {}
     setActiveSectionIdx(0);
     setActiveQuestionIdx(0);
+    setMode(null);
     // Keep the URL in retake mode so a refresh doesn't jump back to the old results
     router.replace(`/student/${studentId}/worksheet/${worksheetId}?mode=retake`);
   };
@@ -677,6 +691,84 @@ export function WorksheetSession({
     );
   }
 
+  const headerBar = (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
+      <div>
+        <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary bg-primary/10 px-2.5 py-0.5 rounded border border-primary/20">
+          {worksheetSubject}
+        </span>
+        <h2 className="font-title font-extrabold text-xl mt-1">{worksheetTitle}</h2>
+      </div>
+
+      <div className="flex items-center gap-3 self-end sm:self-center">
+        {mode === "screen" && <AutoSaveStatus state={saveState} />}
+        {draftRestored && mode !== null && <TimerDisplay onTimeChange={setElapsedTime} initialSeconds={elapsedTime} />}
+
+        <button
+          type="button"
+          onClick={() => setSoundEnabled(!soundEnabled)}
+          className="h-8 w-8 flex items-center justify-center rounded-full hover:bg-secondary text-muted-foreground"
+          title={soundEnabled ? "Mute audio" : "Enable audio"}
+        >
+          {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-destructive" />}
+        </button>
+      </div>
+    </div>
+  );
+
+  // Start of a session: choose screen or paper
+  if (mode === null) {
+    const choices = [
+      { key: "screen" as const, icon: <Monitor className="h-6 w-6" />, title: "On screen", text: "Answer each question here on the tablet." },
+      { key: "paper-printed" as const, icon: <Printer className="h-6 w-6" />, title: "On paper: printed", text: "Print the worksheet, write in pen, then take a photo." },
+      { key: "paper-plain" as const, icon: <PenLine className="h-6 w-6" />, title: "On paper: no printer", text: "Read questions here, write answers on any paper, then take a photo." },
+    ];
+    return (
+      <div className="rounded-2xl border border-border bg-card shadow-lg p-5 sm:p-8 space-y-6">
+        {headerBar}
+        <h3 className="text-lg font-title font-extrabold text-center">How do you want to do this quest?</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {choices.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => setMode(c.key)}
+              className="flex flex-col items-center text-center gap-2 p-5 rounded-2xl border-2 border-border hover:border-primary hover:bg-primary/5 transition-all active:scale-95"
+            >
+              <span className="text-primary">{c.icon}</span>
+              <span className="font-black text-sm">{c.title}</span>
+              <span className="text-[11px] text-muted-foreground font-medium">{c.text}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Paper mode stays mounted while submitting so a failed submit doesn't lose the checked answers
+  if (mode === "paper-printed" || mode === "paper-plain") {
+    return (
+      <div className="rounded-2xl border border-border bg-card shadow-lg p-5 sm:p-8 space-y-6">
+        {headerBar}
+        {isSubmitting && (
+          <div className="flex items-center justify-center gap-2 text-xs font-bold text-muted-foreground">
+            <RefreshCw className="h-4 w-4 animate-spin text-primary" /> Grading your quest…
+          </div>
+        )}
+        <PaperModeSession
+          studentId={studentId}
+          worksheetId={worksheetId}
+          sections={sections}
+          printed={mode === "paper-printed"}
+          isSubmitting={isSubmitting}
+          error={error}
+          onSubmit={(paperAnswers) => void handleSubmit(paperAnswers)}
+          onSwitchToScreen={() => setMode("screen")}
+        />
+      </div>
+    );
+  }
+
   if (isSubmitting) {
     return (
       <div className="rounded-2xl border border-border bg-card p-12 text-center shadow-lg space-y-6">
@@ -701,29 +793,7 @@ export function WorksheetSession({
         onReturnToTab={() => router.push(`/student/${studentId}`)}
       />
 
-      {/* Header bar: Title, Sound, Timer, AutoSaveStatus */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <div>
-          <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary bg-primary/10 px-2.5 py-0.5 rounded border border-primary/20">
-            {worksheetSubject}
-          </span>
-          <h2 className="font-title font-extrabold text-xl mt-1">{worksheetTitle}</h2>
-        </div>
-
-        <div className="flex items-center gap-3 self-end sm:self-center">
-          <AutoSaveStatus state={saveState} />
-          {draftRestored && <TimerDisplay onTimeChange={setElapsedTime} initialSeconds={elapsedTime} />}
-
-          <button
-            type="button"
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            className="h-8 w-8 flex items-center justify-center rounded-full hover:bg-secondary text-muted-foreground"
-            title={soundEnabled ? "Mute audio" : "Enable audio"}
-          >
-            {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-destructive" />}
-          </button>
-        </div>
-      </div>
+      {headerBar}
 
       {/* Section Navigation bar */}
       <SectionNavBar
@@ -871,7 +941,7 @@ export function WorksheetSession({
           ) : (
           <button
             type="button"
-            onClick={handleSubmit}
+            onClick={() => void handleSubmit()}
             disabled={isSubmitting}
             className="flex items-center gap-1.5 rounded-full bg-primary hover:bg-primary/95 text-primary-foreground py-2.5 px-6 text-sm font-black transition-all shadow-md active:scale-95"
           >

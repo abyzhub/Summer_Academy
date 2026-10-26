@@ -34,6 +34,17 @@ Built with Next.js 15 (App Router), Prisma + SQLite, Tailwind CSS and the OpenAI
 4. **Parent approval**: every AI worksheet starts as `PENDING_APPROVAL` and is published only to the child it was made for.
 5. **Grading**: objective answers are graded locally (exact matching, fractions, units, times). Paragraph and essay answers are graded by AI against a rubric when an API key is configured.
 
+### 📝 Paper Mode (pen and paper)
+At the start of each worksheet the child chooses **On screen**, **On paper: printed** or **On paper: no printer**.
+- **Printed**: a print layout (`/student/<id>/worksheet/<worksheetId>/print`) with numbered questions, lettered options (A, B, C…), answer boxes and labelled blanks (`3a`, `3b`) and matching rows (`9.1`, `9.2`).
+- **No printer**: the questions stay on screen with the same labels, and the child writes `label → answer` on any paper.
+- **At the end**: the child photographs the answers (up to 4 pages). A vision model transcribes the handwriting into the labelled slots. It is never given the answer key, so it can't nudge a scribble towards the right answer.
+- **Review**: the child checks and fixes only the answers the model wasn't sure about, or retakes the photos. The confirmed answers are graded exactly like on-screen ones (XP, skills, levels).
+- **Privacy**: photos are resized and re-encoded in the browser (which strips location data), processed in memory and **never stored**. Attempts are tagged 📄 Paper.
+- **Without an API key**: the review step becomes a manual-entry form, so the child types what they wrote.
+
+Matching and ordering options are shuffled with a seed per child and worksheet, so letters mean the same thing on the printout, on screen and when the photo is read.
+
 ### 🛡️ Saving & Safety
 - **Autosave**: answers are saved 1.5s after each change, to both the browser and the server (`WorksheetDraft`), so a worksheet can be resumed on another device. Unsaved work is flushed with `navigator.sendBeacon` when the tab closes.
 - **Multi-tab protection** warns when the same worksheet is open twice.

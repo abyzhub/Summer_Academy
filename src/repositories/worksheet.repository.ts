@@ -304,6 +304,7 @@ export async function submitWorksheetAttempt(params: {
   answers: { questionId: string; value: unknown }[];
   elapsedTime?: number;
   submissionId?: string;
+  source?: "SCREEN" | "PAPER";
 }) {
   const { studentId, worksheetId, answers: submittedAnswers, submissionId } = params;
   const elapsedTime = Math.min(MAX_ELAPSED_SECONDS, Math.max(0, Math.round(Number(params.elapsedTime) || 0)));
@@ -362,6 +363,7 @@ export async function submitWorksheetAttempt(params: {
           pointsEarned: evalResult.totalPointsEarned,
           elapsedTime,
           submissionId: submissionId || null,
+          source: params.source ?? "SCREEN",
           answersJson: JSON.stringify(submittedAnswers),
         },
       });

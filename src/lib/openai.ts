@@ -9,7 +9,9 @@ export const openai = openaiApiKey
   : null;
 
 interface CallOpenAIOptions {
-  service: "LessonPlanner" | "WorksheetGenerator" | "AnswerGrader" | "SkillNormalizer";
+  service: "LessonPlanner" | "WorksheetGenerator" | "AnswerGrader" | "SkillNormalizer" | "PaperReader";
+  /** Images (data: URLs) sent with the user prompt for vision-capable models; never logged or stored */
+  images?: string[];
   /** Offline response to use when no API key is configured (overrides the built-in mocks) */
   mockResponse?: string;
   studentId?: string;
@@ -40,9 +42,11 @@ export async function callOpenAIAndLog({
   validationResult,
   mockSection,
   mockResponse,
+  images = [],
 }: CallOpenAIOptions): Promise<string> {
   const selectedModel = openai ? (process.env.OPENAI_MODEL || "gpt-4o-mini") : "mock-runner";
-  const fullPromptLog = `--- SYSTEM PROMPT ---\n${systemPrompt}\n\n--- USER PROMPT ---\n${userPrompt}`;
+  const imageNote = images.length > 0 ? `\n[${images.length} image(s) attached, not stored]` : "";
+  const fullPromptLog = `--- SYSTEM PROMPT ---\n${systemPrompt}\n\n--- USER PROMPT ---\n${userPrompt}${imageNote}`;
   const startTime = Date.now();
 
   console.log("\n=======================================================");
@@ -52,7 +56,7 @@ export async function callOpenAIAndLog({
   console.log("--- SYSTEM PROMPT ---");
   console.log(systemPrompt);
   console.log("\n--- USER PROMPT ---");
-  console.log(userPrompt);
+  console.log(userPrompt + imageNote);
   console.log("=======================================================\n");
 
   let responseText = "";
@@ -64,13 +68,21 @@ export async function callOpenAIAndLog({
         model: selectedModel,
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
+          images.length > 0
+            ? {
+                role: "user",
+                content: [
+                  { type: "text", text: userPrompt },
+                  ...images.map((url) => ({ type: "image_url" as const, image_url: { url, detail: "high" as const } })),
+                ],
+              }
+            : { role: "user", content: userPrompt },
         ],
         response_format: jsonFormat ? { type: "json_object" } : undefined,
         // Lower temperature for content that must be correct; graders should be consistent.
         // Reasoning models (gpt-5*, o-series) reject custom temperatures, so omit it for them.
         ...(supportsTemperature(selectedModel)
-          ? { temperature: service === "AnswerGrader" ? 0.2 : service === "WorksheetGenerator" ? 0.4 : 0.7 }
+          ? { temperature: service === "AnswerGrader" || service === "PaperReader" ? 0.2 : service === "WorksheetGenerator" ? 0.4 : 0.7 }
           : {}),
       });
 

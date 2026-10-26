@@ -5,7 +5,7 @@ import { getStudentById } from "@/repositories/student.repository";
 import { getDraft } from "@/repositories/draft.repository";
 import { getSettings } from "@/repositories/settings.repository";
 import { WorksheetSession } from "@/components/WorksheetSession";
-import { toPublicSections } from "@/lib/worksheet-public";
+import { toPublicSections, worksheetSeed } from "@/lib/worksheet-public";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +39,7 @@ export default async function WorksheetPage({ params, searchParams }: PageProps)
   }
 
   // Answers are stripped before anything reaches the browser; solutions are only sent with a result
-  const sections = toPublicSections(worksheet.sections);
+  const sections = toPublicSections(worksheet.sections, worksheetSeed(studentId, worksheetId));
 
   let initialResult = null;
   let initialAnswers = undefined;

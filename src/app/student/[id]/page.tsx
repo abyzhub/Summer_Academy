@@ -205,6 +205,11 @@ export default async function StudentDashboardPage({ params }: PageProps) {
                         <div className="space-y-1">
                           <span className="font-title font-bold text-foreground text-sm block group-hover:text-primary transition-colors">
                             {attempt.worksheet.title}
+                            {attempt.source === "PAPER" && (
+                              <span className="ml-2 align-middle text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border">
+                                📄 Paper
+                              </span>
+                            )}
                           </span>
                           <span className="text-[10px] text-muted-foreground font-normal flex items-center gap-1">
                             <Clock className="h-3 w-3" />

@@ -236,6 +236,7 @@ model WorksheetAttempt {
   pointsEarned   Int       @default(0) // Points scored on this attempt (XP awarded may be lower on retakes)
   submissionId   String?   @unique // Client-generated idempotency key; prevents double-recording a submission
   answersJson    String? // JSON string of submitted student answers [{ questionId, value }]
+  source         String    @default("SCREEN") // SCREEN, or PAPER when answers were read from photos
   completedAt    DateTime  @default(now())
 
   // Relations

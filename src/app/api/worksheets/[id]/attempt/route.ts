@@ -12,7 +12,7 @@ export async function POST(
   try {
     const { id: worksheetId } = await params;
     const body = await request.json();
-    const { studentId, answers, elapsedTime, submissionId } = body;
+    const { studentId, answers, elapsedTime, submissionId, source } = body;
 
     if (!studentId || typeof studentId !== "string" || !Array.isArray(answers)) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -33,6 +33,7 @@ export async function POST(
       answers,
       elapsedTime: typeof elapsedTime === "number" ? elapsedTime : 0,
       submissionId,
+      source: source === "PAPER" ? "PAPER" : "SCREEN",
     });
     return NextResponse.json(result);
   } catch (error) {
