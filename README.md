@@ -218,19 +218,43 @@ Suggested starting set:
 - automated test suite (unit tests for grading, planner and mastery; end-to-end tests for the main flows)
 
 **Also needed before launch:**
-- Docker: `docker-compose.yml` passes only `OPENAI_API_KEY`. Add `OPENAI_MODEL` and `PARENT_SESSION_SECRET` (or move to a secrets manager).
 - The `localNetworkAccess` setting is stored but not enforced.
 - The knowledge-nugget section generator exists but the planner never uses it.
 
 ---
 
-## 🐳 Docker
+## 🐳 Docker / Cloud Hosting
+
+The image builds the app and keeps the SQLite database in a persistent volume at `/app/data`. On every start the container:
+1. applies the schema (`prisma db push`), stopping with an error instead of running a change that would lose data
+2. seeds anything missing (settings, badges, skill library, default kids)
+3. starts Next.js on port 3000
 
 ```bash
-docker-compose up -d --build
+# .env next to docker-compose.yml (never copied into the image; see .dockerignore)
+OPENAI_API_KEY="sk-..."
+OPENAI_MODEL="gpt-5-mini"
+PARENT_SESSION_SECRET="$(openssl rand -hex 32)"   # required: paste the generated value
+
+docker compose up -d --build
+docker compose logs -f summer-academy             # watch schema push, seed and startup
 ```
 
-Runs on `http://localhost:3000` and mounts `prisma/dev.db` from the host.
+**Move your existing local data into the container:**
+```bash
+npm run db:backup                                  # consistent snapshot of prisma/dev.db
+docker compose cp prisma/backups/dev-backup-latest.db summer-academy:/app/data/dev.db
+docker compose restart summer-academy
+```
+
+**Back up inside the container:** `docker compose exec summer-academy npm run db:backup`. The snapshot goes to `/app/data/backups`, inside the volume.
+
+**On a cloud host** (Fly.io, Railway, Render, a VM, …):
+- Attach a persistent disk at `/app/data`. Without one, data is lost on every redeploy.
+- Set the three environment variables as secrets.
+- Run a single instance: SQLite can't be shared between instances. Phase 3 moves to Postgres for that.
+- Put it behind HTTPS. The parent session cookie and PIN should never travel over plain HTTP on the internet.
+- The image includes dev tooling (Prisma CLI, `tsx`) so it can push the schema and seed on start. It's larger than a minimal Next.js image, but simpler to operate.
 
 ---
 
