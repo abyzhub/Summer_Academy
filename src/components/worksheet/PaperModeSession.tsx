@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, ImagePlus, Loader2, Printer, RotateCcw, Send, X, AlertTriangle, BookOpen } from "lucide-react";
+import { Camera, CheckCircle2, ImagePlus, Loader2, Printer, RotateCcw, Send, X, AlertTriangle, BookOpen, Pencil } from "lucide-react";
 import { StudentAnswersMap, WorksheetSection } from "@/types/worksheet.types";
 import { numberQuestions } from "@/lib/paper-answers";
 import { isInstructionText } from "@/lib/worksheet-normalizer";
@@ -49,7 +49,7 @@ async function preparePhoto(file: File): Promise<Blob> {
 
 /**
  * Paper mode: the child works on paper (printed sheet or plain paper), photographs their answers at the end,
- * checks anything the reader wasn't sure about, then submits. Photos are never stored.
+ * checks what was read (fixing any answer, with unclear ones opened for them), then submits. Photos are never stored.
  */
 export function PaperModeSession({ studentId, worksheetId, sections, printed, isSubmitting, error, onSubmit, onSwitchToScreen }: Props) {
   const [photos, setPhotos] = useState<Array<{ file: File; url: string }>>([]);
@@ -57,6 +57,8 @@ export function PaperModeSession({ studentId, worksheetId, sections, printed, is
   const [scanError, setScanError] = useState<string | null>(null);
   const [scan, setScan] = useState<ScanResult | null>(null);
   const [answers, setAnswers] = useState<StudentAnswersMap>({});
+  // Questions open for fixing; unclear readings start open, any other one opens on "Fix"
+  const [editing, setEditing] = useState<Set<string>>(new Set());
 
   const numbered = numberQuestions(sections);
 
@@ -96,6 +98,7 @@ export function PaperModeSession({ studentId, worksheetId, sections, printed, is
       if (!res.ok) throw new Error(data.error || "Could not read your answers. Try another photo.");
       setScan(data);
       setAnswers(data.answers);
+      setEditing(new Set(data.aiEnabled ? data.uncertainQuestionIds : numbered.map((n) => n.question.id)));
     } catch (err) {
       setScanError(err instanceof Error ? err.message : "Could not read your answers");
     } finally {
@@ -106,11 +109,12 @@ export function PaperModeSession({ studentId, worksheetId, sections, printed, is
   const retakePhotos = () => {
     setScan(null);
     setAnswers({});
+    setEditing(new Set());
     photos.forEach((p) => URL.revokeObjectURL(p.url));
     setPhotos([]);
   };
 
-  // ---------- Review: check what was read, fix only the unclear ones ----------
+  // ---------- Review: check what was read and fix anything that was misread ----------
   if (scan) {
     const uncertain = new Set(scan.uncertainQuestionIds);
     return (
@@ -119,12 +123,25 @@ export function PaperModeSession({ studentId, worksheetId, sections, printed, is
           <div className="font-black text-primary text-sm">Check your answers</div>
           {scan.aiEnabled ? (
             <p>
-              Here is what we read from your paper. {uncertain.size > 0 ? `Please check the ${uncertain.size} highlighted answer${uncertain.size === 1 ? "" : "s"} and fix them to match your paper.` : "Everything was clear!"} If something else looks wrong, retake the photos.
+              Here is what we read from your paper. Nothing is marked yet. Compare each answer with your paper and tap{" "}
+              <strong>Fix</strong> on any that we got wrong.
+              {uncertain.size > 0 && ` We weren't sure about ${uncertain.size} answer${uncertain.size === 1 ? "" : "s"}, so ${uncertain.size === 1 ? "it's" : "they're"} already open for you.`}
             </p>
           ) : (
             <p>Answer reading isn&apos;t switched on, so please copy each answer from your paper.</p>
           )}
         </div>
+
+        {photos.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {photos.map((p, i) => (
+              <a key={p.url} href={p.url} target="_blank" rel="noreferrer" title="Open photo">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.url} alt={`Page ${i + 1}`} className="h-24 w-20 object-cover rounded-lg border border-border hover:ring-2 hover:ring-primary" />
+              </a>
+            ))}
+          </div>
+        )}
 
         {(error || scanError) && (
           <div className="p-3 rounded-lg bg-destructive/10 text-destructive border border-destructive/20 text-xs font-bold">{error || scanError}</div>
@@ -132,10 +149,17 @@ export function PaperModeSession({ studentId, worksheetId, sections, printed, is
 
         <div className="space-y-3">
           {numbered.map(({ number, question }) =>
-            uncertain.has(question.id) ? (
-              <div key={question.id} className="p-4 rounded-xl border-2 border-amber-500/50 bg-amber-500/5 space-y-3">
+            editing.has(question.id) ? (
+              <div
+                key={question.id}
+                className={`p-4 rounded-xl border-2 space-y-3 ${uncertain.has(question.id) ? "border-amber-500/50 bg-amber-500/5" : "border-primary/40 bg-primary/5"}`}
+              >
                 <div className="flex items-start gap-2 text-sm font-bold">
-                  <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                  {uncertain.has(question.id) ? (
+                    <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                  ) : (
+                    <Pencil className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                  )}
                   <span>
                     {number}. {question.text}
                   </span>
@@ -152,13 +176,19 @@ export function PaperModeSession({ studentId, worksheetId, sections, printed, is
                 />
               </div>
             ) : (
-              <div key={question.id} className="flex items-start justify-between gap-3 p-3 rounded-xl border border-border bg-card text-xs">
+              <div key={question.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-card text-xs">
                 <span className="font-bold">
                   {number}. {question.text}
                 </span>
-                <span className="flex items-center gap-1 font-mono font-bold text-emerald-600 dark:text-emerald-400 shrink-0 max-w-[50%] text-right">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  {scan.display[question.id] || "—"}
+                <span className="flex items-center gap-2 shrink-0 max-w-[55%]">
+                  <span className="font-mono font-bold text-right">{scan.display[question.id] || "—"}</span>
+                  <button
+                    type="button"
+                    onClick={() => setEditing((prev) => new Set(prev).add(question.id))}
+                    className="flex items-center gap-1 rounded-full border border-border px-2.5 py-1 font-bold text-muted-foreground hover:text-foreground hover:bg-secondary"
+                  >
+                    <Pencil className="h-3 w-3" /> Fix
+                  </button>
                 </span>
               </div>
             )
