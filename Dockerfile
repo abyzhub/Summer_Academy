@@ -44,6 +44,9 @@ COPY --from=builder /app/src ./src
 COPY --from=builder /app/scripts ./scripts
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 
+# Checkouts from OneDrive/Windows can carry owner-only permissions; make everything readable to the app user
+RUN chmod -R a+rX /app
+
 # The schema points at prisma/dev.db: link it (and backups) into the persistent /app/data volume
 RUN mkdir -p /app/data \
  && ln -sf /app/data/dev.db /app/prisma/dev.db \

@@ -84,6 +84,10 @@ Copy `.env.example` to `.env`. Every variable is optional.
 Restart the dev server after changing `.env`.
 
 ---
+### Sharing with friends' families
+
+`docker compose up -d --build` starts three isolated instances of the app: yours on `:3000`, and two for friends on `:3001` and `:3002`. Each has its own database volume, parent PIN (default `1234`, so tell them to change it) and session cookie secret, and starts with no kids (`SEED_DEFAULT_STUDENTS=false`). Each parent adds their own children in Parent → Settings. They share your `OPENAI_API_KEY`, so their usage is billed to you.
+
 
 ## 🗄️ Database Scripts
 

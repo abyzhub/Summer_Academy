@@ -5,12 +5,13 @@ services:
       dockerfile: Dockerfile
     container_name: summer-academy
     ports:
-      - "3000:3000"
+      - "${BIND_ADDR:-0.0.0.0}:3000:3000"
     # Values come from your shell or a .env file next to this compose file (never baked into the image)
     environment:
       - NODE_ENV=production
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5-mini}
+      - VERBOSE_LOGS=${VERBOSE_LOGS:-false}
       # Required: signs the parent dashboard session cookie (generate with: openssl rand -hex 32)
       - PARENT_SESSION_SECRET=${PARENT_SESSION_SECRET:?Set PARENT_SESSION_SECRET in .env}
     volumes:
@@ -24,5 +25,60 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # --- Friends' families: same image, separate port + database + PIN + session secret. ---
+  # Each family adds its own kids in Parent -> Settings (up to 2) and changes the default PIN (1234).
+  # Reachable at http://<host>:3001 and :3002. Your own data on :3000 is untouched.
+  academy-family2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: academy-family2
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:3001:3000"
+    environment:
+      - NODE_ENV=production
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5-mini}
+      - VERBOSE_LOGS=${VERBOSE_LOGS:-false}
+      - PARENT_SESSION_SECRET=${PARENT_SESSION_SECRET:?Set PARENT_SESSION_SECRET in .env}-family2
+      - SEED_DEFAULT_STUDENTS=false
+    volumes:
+      - academy-data-family2:/app/data
+    restart: unless-stopped
+
+  academy-family3:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: academy-family3
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:3002:3000"
+    environment:
+      - NODE_ENV=production
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5-mini}
+      - VERBOSE_LOGS=${VERBOSE_LOGS:-false}
+      - PARENT_SESSION_SECRET=${PARENT_SESSION_SECRET:?Set PARENT_SESSION_SECRET in .env}-family3
+      - SEED_DEFAULT_STUDENTS=false
+    volumes:
+      - academy-data-family3:/app/data
+    restart: unless-stopped
+
+  # --- Public HTTPS access via Cloudflare Tunnel. Only starts with: docker compose --profile tunnel up -d ---
+  # Hostnames are configured in the Cloudflare dashboard (see deploy/home-tunnel.md).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: academy-tunnel
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    depends_on:
+      - academy-family2
+      - academy-family3
+    restart: unless-stopped
+
 volumes:
+  academy-data-family2:
+  academy-data-family3:
   academy-data:

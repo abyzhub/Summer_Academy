@@ -61,7 +61,9 @@ async function main() {
 
   // 4. Create default Students ONLY if none exist
   const existingStudents = await prisma.student.findMany();
-  if (existingStudents.length === 0) {
+  if (existingStudents.length === 0 && process.env.SEED_DEFAULT_STUDENTS === "false") {
+    console.log("SEED_DEFAULT_STUDENTS=false: skipping default students (the parent adds their own).");
+  } else if (existingStudents.length === 0) {
     console.log("No existing students found. Creating default student profiles...");
     
     await prisma.student.create({
