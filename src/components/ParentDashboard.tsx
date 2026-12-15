@@ -105,7 +105,7 @@ export function ParentDashboard({
   activityAttempts,
 }: ParentDashboardProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"overview" | "learning" | "ai-approval" | "worksheets" | "analytics" | "settings">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "learning" | "ai-approval" | "worksheets" | "analytics" | "settings">(students.length === 0 ? "settings" : "overview");
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || "");
   // Seeded from server props so the first render doesn't refetch analytics the server already sent
   const [studentAnalyticsMap, setStudentAnalyticsMap] = useState<Record<string, DomainAnalyticItem[]>>(() => buildAnalyticsMap(students));
@@ -383,6 +383,7 @@ export function ParentDashboard({
       if (res.ok) {
         setSettings((prev) => ({ ...prev, newPin: "" }));
         setSettingsMsg({ type: "success", text: "Settings saved successfully!" });
+        router.refresh(); // so the navbar / page title pick up a new academy name
       } else {
         const data = await res.json().catch(() => ({}));
         setSettingsMsg({ type: "error", text: data.error || "Failed to update settings" });
@@ -425,6 +426,7 @@ export function ParentDashboard({
         isOpen={exportModal.isOpen}
         onClose={() => setExportModal({ ...exportModal, isOpen: false })}
         mode={exportModal.mode}
+        systemName={settings.systemName}
         studentName={exportModal.studentName || activeStudent?.name}
         studentGrade={exportModal.studentGrade || activeStudent?.grade}
         studentXP={exportModal.studentXP || activeStudent?.totalXP}
@@ -454,7 +456,7 @@ export function ParentDashboard({
         </div>
 
         {/* Tab switchers */}
-        <div className="flex rounded-xl bg-secondary/80 p-1 border border-border/60 overflow-x-auto scrollbar-none">
+        <div className="flex flex-wrap gap-1 rounded-xl bg-secondary/80 p-1 border border-border/60">
           <button
             onClick={() => setActiveTab("overview")}
             className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all shrink-0 ${
@@ -1084,7 +1086,7 @@ export function ParentDashboard({
                 <form onSubmit={handleCreateKid} className="p-4 rounded-xl border border-dashed border-primary/40 bg-primary/5 space-y-4">
                   <div className="flex items-center gap-2">
                     <Plus className="h-4 w-4 text-primary" />
-                    <h3 className="font-title font-extrabold text-sm text-foreground">Add 2nd Kid Profile</h3>
+                    <h3 className="font-title font-extrabold text-sm text-foreground">{studentList.length === 0 ? "Add Kid Profile" : "Add 2nd Kid Profile"}</h3>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
@@ -1095,7 +1097,7 @@ export function ParentDashboard({
                         required
                         value={newKidName}
                         onChange={(e) => setNewKidName(e.target.value)}
-                        placeholder="2nd Kid Nickname..."
+                        placeholder="Kid's nickname..."
                         className="w-full p-2.5 rounded-lg border border-border bg-background outline-none focus:border-primary font-bold"
                       />
                     </div>
@@ -1131,7 +1133,7 @@ export function ParentDashboard({
                     className="w-full sm:w-auto px-4 py-2 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground font-black text-xs shadow-xs transition-all flex items-center justify-center gap-1.5"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    {isCreatingKid ? "Creating..." : "Create 2nd Kid Profile"}
+                    {isCreatingKid ? "Creating..." : studentList.length === 0 ? "Create Kid Profile" : "Create 2nd Kid Profile"}
                   </button>
                 </form>
               )}

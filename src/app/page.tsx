@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { getStudents } from "@/repositories/student.repository";
 import { getWorksheets } from "@/repositories/worksheet.repository";
+import { getSettings } from "@/repositories/settings.repository";
 import { 
   Sparkles, 
   Lock, 
@@ -14,9 +15,10 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [students, allWorksheets] = await Promise.all([
+  const [students, allWorksheets, settings] = await Promise.all([
     getStudents(),
     getWorksheets(),
+    getSettings(),
   ]);
 
   // Color mappings for UI highlights
@@ -64,7 +66,7 @@ export default async function HomePage() {
           <span>Local Network Classroom Edition</span>
         </div>
         <h1 className="text-4xl sm:text-5xl md:text-6xl font-title font-extrabold tracking-tight">
-          Welcome to <span className="bg-gradient-to-r from-blue-500 via-violet-500 to-purple-600 bg-clip-text text-transparent">Dad&apos;s Summer Academy</span>
+          Welcome to <span className="bg-gradient-to-r from-blue-500 via-violet-500 to-purple-600 bg-clip-text text-transparent">{settings.systemName}</span>
         </h1>
         <p className="text-muted-foreground text-sm sm:text-base md:text-lg max-w-xl mx-auto">
           Choose your student profile card below to view your dashboard, earn cool badges, collect XP, and complete your worksheets!
@@ -73,6 +75,15 @@ export default async function HomePage() {
 
       {/* Student Cards Section */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-3xl mb-16">
+        {students.length === 0 && (
+          <div className="md:col-span-2 rounded-2xl border border-dashed border-border bg-card p-8 text-center space-y-2">
+            <p className="font-title font-extrabold text-lg">No kids yet</p>
+            <p className="text-sm text-muted-foreground">
+              Parents: open <Link href="/parent" className="font-bold text-primary underline">Parent</Link> (PIN required), go to the{" "}
+              <span className="font-bold">Settings &amp; Themes</span> tab and add your child to get started.
+            </p>
+          </div>
+        )}
         {students.map((student) => {
           const colorKey = (student.theme?.primaryColor || "blue") as keyof typeof colorMap;
           const styles = colorMap[colorKey] || colorMap.blue;

@@ -29,7 +29,7 @@ interface Student {
   theme?: StudentTheme | null;
 }
 
-export function Navbar() {
+export function Navbar({ systemName }: { systemName: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const { isDark, toggleDark, setDark, themeColor, setThemeColor } = useTheme();
@@ -157,8 +157,9 @@ export function Navbar() {
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2 font-title text-xl font-bold tracking-tight text-primary">
               <Compass className="h-6 w-6 animate-pulse-slow" />
-              <span className="hidden sm:inline">Dad&apos;s Summer Academy</span>
-              <span className="sm:hidden">Summer Academy</span>
+              <span className="hidden sm:inline">{systemName}</span>
+              {/* Phones: drop a leading possessive ("Dad's Winter Academy" -> "Winter Academy") to save space */}
+              <span className="sm:hidden">{systemName.replace(/^.*?['’]s\s+/i, "")}</span>
             </Link>
             
             <div className="hidden md:flex items-center gap-4">
