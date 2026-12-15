@@ -275,13 +275,7 @@ async function buildResultForExistingAttempt(attemptId: string) {
     where: { id: attemptId },
     include: { student: true },
   });
-  const gradable = await getGradableWorksheet(attempt.worksheetId, { includeUnpublished: true });
-  const answersMap: StudentAnswersMap = {};
-  parseJsonArray(attempt.answersJson).forEach((item) => {
-    const a = item as { questionId?: string; value?: unknown };
-    if (a.questionId) answersMap[a.questionId] = a.value;
-  });
-  const evalResult = gradable ? evaluateWorksheetAttempt(gradable.definition, answersMap) : null;
+  const review = await getAttemptReview(attempt);
 
   return {
     attempt,
@@ -292,9 +286,9 @@ async function buildResultForExistingAttempt(attemptId: string) {
     previousXP: attempt.student.totalXP,
     newXP: attempt.student.totalXP,
     badgesEarnedCount: 0,
-    sectionScores: evalResult?.sectionScores,
-    questionResults: evalResult?.questionResults,
-    solutions: gradable ? buildSolutions(gradable.definition.sections) : {},
+    sectionScores: review?.sectionScores,
+    questionResults: review?.questionResults,
+    solutions: review?.solutions ?? {},
   };
 }
 
@@ -364,7 +358,10 @@ export async function submitWorksheetAttempt(params: {
           elapsedTime,
           submissionId: submissionId || null,
           source: params.source ?? "SCREEN",
-          answersJson: JSON.stringify(submittedAnswers),
+          // Grades are stored with each answer so the review matches the score (AI rubric grades can't be recomputed locally)
+          answersJson: JSON.stringify(
+            submittedAnswers.map((sa) => ({ ...sa, grade: evalResult.questionResults[sa.questionId] }))
+          ),
         },
       });
 
@@ -447,12 +444,20 @@ export async function getAttemptReview(attempt: { worksheetId: string; answersJs
   if (!gradable) return null;
 
   const answersMap: StudentAnswersMap = {};
+  const storedGrades: Record<string, { isCorrect: boolean; pointsEarned: number; feedback: string }> = {};
   parseJsonArray(attempt.answersJson).forEach((item) => {
-    const a = item as { questionId?: string; value?: unknown };
-    if (a.questionId) answersMap[a.questionId] = a.value;
+    const a = item as { questionId?: string; value?: unknown; grade?: { isCorrect: boolean; pointsEarned: number; feedback?: string } };
+    if (!a.questionId) return;
+    answersMap[a.questionId] = a.value;
+    if (a.grade) storedGrades[a.questionId] = { ...a.grade, feedback: a.grade.feedback ?? "" };
   });
 
-  const evalResult = evaluateWorksheetAttempt(gradable.definition, answersMap);
+  // Prefer the grades recorded at submit time; older attempts without them fall back to local grading
+  const evalResult = applySubjectiveOverrides(
+    gradable.definition,
+    evaluateWorksheetAttempt(gradable.definition, answersMap),
+    storedGrades
+  );
   return {
     answers: answersMap,
     sectionScores: evalResult.sectionScores,
