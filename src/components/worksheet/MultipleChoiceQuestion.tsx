@@ -30,7 +30,7 @@ export function MultipleChoiceQuestion({ question, value, onChange, disabled }: 
 
           return (
             <button
-              key={opt}
+              key={`${idx}-${opt}`}
               type="button"
               disabled={disabled}
               onClick={() => onChange(opt)}

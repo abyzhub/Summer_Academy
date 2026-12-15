@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { PrismaClient } from "@prisma/client";
 
 const DB_PATH = path.join(process.cwd(), "prisma", "dev.db");
 const BACKUP_DIR = path.join(process.cwd(), "prisma", "backups");
@@ -19,8 +20,15 @@ async function main() {
   const backupFilePath = path.join(BACKUP_DIR, backupFileName);
   const latestBackupPath = path.join(BACKUP_DIR, "dev-backup-latest.db");
 
-  fs.copyFileSync(DB_PATH, backupFilePath);
-  fs.copyFileSync(DB_PATH, latestBackupPath);
+  // VACUUM INTO takes a consistent snapshot even while the app is running
+  // (a plain file copy can capture a half-written database)
+  const prisma = new PrismaClient();
+  try {
+    await prisma.$executeRawUnsafe(`VACUUM INTO '${backupFilePath.replace(/'/g, "''")}'`);
+  } finally {
+    await prisma.$disconnect();
+  }
+  fs.copyFileSync(backupFilePath, latestBackupPath);
 
   const stats = fs.statSync(backupFilePath);
   const sizeMb = (stats.size / (1024 * 1024)).toFixed(2);

@@ -30,6 +30,7 @@ export async function generateChallengeSection(
     userPrompt,
     jsonFormat: true,
     sectionId: sec.id,
+    mockSection: sec,
     targetDifficulty: sec.difficulty,
     curriculumTarget: sec.skills[0] || "Super Challenge Critical Thinking",
   });

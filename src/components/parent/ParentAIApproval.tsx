@@ -36,6 +36,25 @@ interface Props {
   students: Array<{ id: string; name: string; grade: string }>;
 }
 
+function safeParseObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Defence in depth for AI-generated preview HTML (new records are escaped at generation time). */
+function sanitizePreviewHtml(html: string): string {
+  return (html || "")
+    .replace(/<\s*(script|iframe|object|embed|style)[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<\s*(script|iframe|object|embed|style)[^>]*>/gi, "")
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, "$1=\"#\"");
+}
+
 export function ParentAIApproval({ students }: Props) {
   const [aiWorksheets, setAiWorksheets] = useState<AIWorksheetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,7 +91,10 @@ export function ParentAIApproval({ students }: Props) {
         body: JSON.stringify({ studentId }),
       });
 
-      if (!res.ok) throw new Error("AI Generation failed");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "AI Generation failed");
+      }
 
       const data = await res.json();
       setActionMessage({ type: "success", text: `Generated "${data.worksheetTitle}"! Awaiting approval.` });
@@ -94,7 +116,10 @@ export function ParentAIApproval({ students }: Props) {
         body: JSON.stringify({ aiWorksheetId, action }),
       });
 
-      if (!res.ok) throw new Error("Approval action failed");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Approval action failed");
+      }
 
       setActionMessage({
         type: "success",
@@ -178,17 +203,14 @@ export function ParentAIApproval({ students }: Props) {
           <div className="space-y-6">
             {pendingWorksheets.map((ws) => {
               const previewTab = activePreviewTabMap[ws.id] || "questions";
-              const answerKeyObj = JSON.parse(ws.answerKey || "{}");
-              const rubricObj = JSON.parse(ws.rubric || "{}");
-              const explanationObj = JSON.parse(ws.explanation || "{}");
+              // One corrupt record must not crash the whole dashboard
+              const answerKeyObj = safeParseObject(ws.answerKey);
+              const rubricObj = safeParseObject(ws.rubric);
+              const explanationObj = safeParseObject(ws.explanation);
+              const jsonPayload = safeParseObject(ws.jsonDefinition);
 
-              let jsonPayload: Record<string, unknown> | null = null;
-              try {
-                jsonPayload = JSON.parse(ws.jsonDefinition || "{}");
-              } catch {}
-
-              const rawSections = Array.isArray(jsonPayload?.sections) ? (jsonPayload.sections as Record<string, unknown>[]) : [];
-              const sections = rawSections.map((s) => normalizeSection(s));
+              const rawSections = Array.isArray(jsonPayload.sections) ? (jsonPayload.sections as Record<string, unknown>[]) : [];
+              const sections = rawSections.map((s) => normalizeSection(s, answerKeyObj));
               const totalQuestionsCount = sections.reduce((acc: number, s: Record<string, unknown>) => {
                 const qList = (s.questions as unknown[]) || [];
                 return acc + qList.length;
@@ -396,7 +418,7 @@ export function ParentAIApproval({ students }: Props) {
                         <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Rendered HTML Overview:</div>
                         <div
                           className="prose dark:prose-invert max-w-none text-sm font-medium"
-                          dangerouslySetInnerHTML={{ __html: ws.htmlContent }}
+                          dangerouslySetInnerHTML={{ __html: sanitizePreviewHtml(ws.htmlContent) }}
                         />
                       </div>
                     )}

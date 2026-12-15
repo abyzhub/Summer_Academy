@@ -29,13 +29,15 @@ export function FillInBlankQuestion({ question, value = {}, onChange, disabled }
   const renderTemplateParts = () => {
     const templateText = question.template || "[blank1]";
     const parts = templateText.split(/(\[blank\d*\])/g);
+    // A bare "[blank]" is numbered in order so its id matches the grader's "blank1", "blank2", ...
+    let bareBlankCount = 0;
 
     return (
       <div className="leading-loose text-base font-semibold text-foreground flex flex-wrap items-center gap-2">
         {parts.map((part, index) => {
           const match = part.match(/^\[(blank\d*)\]$/);
           if (match) {
-            const blankId = match[1];
+            const blankId = match[1] === "blank" ? `blank${++bareBlankCount}` : match[1];
             const blankValue = value[blankId] || "";
             const blankObj = blanksMap.get(blankId);
             const baseVerb = blankObj?.baseVerb && blankObj.baseVerb !== "unknown" ? blankObj.baseVerb : null;
@@ -53,7 +55,8 @@ export function FillInBlankQuestion({ question, value = {}, onChange, disabled }
                 />
                 {(baseVerb || hint) && (
                   <span className="px-2.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-xs font-extrabold shadow-xs">
-                    {baseVerb ? `(verb: ${baseVerb})` : `(${hint})`}
+                    {/* The hint is the more specific clue ("past tense of 'swim'"), so prefer it */}
+                    {hint ? `(${hint})` : `(verb: ${baseVerb})`}
                   </span>
                 )}
               </div>

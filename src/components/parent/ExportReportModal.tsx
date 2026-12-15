@@ -8,6 +8,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   mode: "report" | "worksheet";
+  systemName?: string;
   studentName?: string;
   studentGrade?: string;
   studentXP?: number;
@@ -20,6 +21,7 @@ export function ExportReportModal({
   isOpen,
   onClose,
   mode,
+  systemName = "Summer Academy",
   studentName = "Student Explorer",
   studentGrade = "5th Class",
   studentXP = 0,
@@ -70,7 +72,7 @@ export function ExportReportModal({
               {/* Report Header */}
               <div className="border-b border-border pb-4 flex justify-between items-start">
                 <div>
-                  <h1 className="text-2xl font-title font-black tracking-tight">{studentName} - Summer Academy Progress Report</h1>
+                  <h1 className="text-2xl font-title font-black tracking-tight">{studentName} - {systemName} Progress Report</h1>
                   <p className="text-xs text-muted-foreground font-bold">Grade: {studentGrade} • Generated on {new Date().toLocaleDateString()}</p>
                 </div>
                 <div className="text-right">
@@ -109,7 +111,7 @@ export function ExportReportModal({
               </div>
 
               <div className="text-center text-[10px] text-muted-foreground pt-4 border-t border-border font-bold">
-                Dad&apos;s Summer Academy • Official Learning Engine Report
+                {systemName} • Official Learning Engine Report
               </div>
             </div>
           ) : (
@@ -125,7 +127,7 @@ export function ExportReportModal({
               />
 
               <div className="text-center text-[10px] text-muted-foreground pt-4 border-t border-border font-bold">
-                Dad&apos;s Summer Academy • Interactive Worksheet Engine
+                {systemName} • Interactive Worksheet Engine
               </div>
             </div>
           )}

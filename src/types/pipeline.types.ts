@@ -15,6 +15,8 @@ export interface LessonPlanSection {
   requiresPassage?: boolean;
   isChallenge?: boolean;
   isSuperChallenge?: boolean;
+  curriculumSkillId?: string; // CurriculumMap skill this section teaches; marked completed once mastered
+  retryFeedback?: string[]; // Validation errors from the previous attempt, fed back to the AI on retry
 }
 
 export interface LessonPlan {

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { syncBaselineSkills, pauseOtherGradeBaselines } from "@/repositories/student-skill.repository";
 
 export async function getStudents() {
   return prisma.student.findMany({
@@ -10,7 +11,7 @@ export async function getStudents() {
           worksheetId: true,
         },
       },
-      skillProgress: {
+      skills: {
         include: {
           skill: true,
         },
@@ -38,7 +39,7 @@ export async function getStudentById(id: string) {
           startDate: "desc",
         },
       },
-      skillProgress: {
+      skills: {
         include: {
           skill: true,
         },
@@ -53,17 +54,28 @@ export async function getStudentById(id: string) {
   });
 }
 
-export async function updateStudentProfile(studentId: string, name: string, grade: string) {
-  return prisma.student.update({
-    where: { id: studentId },
-    data: {
-      name: name.trim(),
-      grade: grade.trim(),
-    },
-    include: {
-      theme: true,
-      badges: true,
-    },
+/**
+ * Updates the nickname, and the grade only when one is given (renaming must never reset the grade).
+ * A grade change adds the new grade's baseline skills and pauses unmastered ones from the old grade.
+ */
+export async function updateStudentProfile(studentId: string, name: string, grade?: string) {
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.student.update({
+      where: { id: studentId },
+      data: {
+        name: name.trim(),
+        ...(grade ? { grade: grade.trim() } : {}),
+      },
+      include: {
+        theme: true,
+        badges: true,
+      },
+    });
+    if (grade) {
+      await syncBaselineSkills(tx, studentId);
+      await pauseOtherGradeBaselines(tx, studentId, updated.grade);
+    }
+    return updated;
   });
 }
 
@@ -74,30 +86,38 @@ export async function updateStudentName(studentId: string, name: string) {
   });
 }
 
-export async function createStudent(name: string, grade: string) {
-  const existingCount = await prisma.student.count();
-  if (existingCount >= 2) {
-    throw new Error("Maximum of 2 kids profiles allowed.");
-  }
+export class StudentLimitError extends Error {}
 
-  return prisma.student.create({
-    data: {
-      name: name.trim(),
-      grade: grade.trim(),
-      totalXP: 0,
-      theme: {
-        create: {
-          primaryColor: existingCount === 0 ? "blue" : "violet",
-          isDark: false,
-          fontPreference: "Inter",
+export async function createStudent(name: string, grade: string) {
+  // Count and create in one serializable transaction so two concurrent requests can't both pass the limit
+  return prisma.$transaction(async (tx) => {
+    const existingCount = await tx.student.count();
+    if (existingCount >= 2) {
+      throw new StudentLimitError("Maximum of 2 kids profiles allowed.");
+    }
+
+    const student = await tx.student.create({
+      data: {
+        name: name.trim(),
+        grade: grade.trim(),
+        totalXP: 0,
+        theme: {
+          create: {
+            primaryColor: existingCount === 0 ? "blue" : "violet",
+            isDark: false,
+            fontPreference: "Inter",
+          },
         },
       },
-    },
-    include: {
-      theme: true,
-      badges: true,
-    },
-  });
+      include: {
+        theme: true,
+        badges: true,
+      },
+    });
+    // Starting point: the grade-level baseline skills of the child's curriculum
+    await syncBaselineSkills(tx, student.id);
+    return student;
+  }, { isolationLevel: "Serializable" });
 }
 
 export async function updateStudentXP(studentId: string, amount: number, description: string) {

@@ -47,10 +47,10 @@ export function sanitizeQuestionTextFromAnswerLeak(text: string, q: any): string
   }
 
   // If text contains "Fill in the blank:" or "There are <number>" where answer is written inline
-  const correctAnswer = (q?.correctAnswer as string) || "";
+  const correctAnswer = q?.correctAnswer ?? "";
   const blanks = Array.isArray(q?.blanks) ? q.blanks : [];
-  const blankAns = (blanks[0]?.correctAnswer as string) || "";
-  const targetAns = (correctAnswer || blankAns).trim();
+  const blankAns = blanks[0]?.correctAnswer ?? "";
+  const targetAns = String(correctAnswer !== "" ? correctAnswer : blankAns).trim();
 
   if (targetAns && targetAns.length > 0) {
     // If text contains "Fill in the blank: ... <targetAns>"
@@ -64,9 +64,6 @@ export function sanitizeQuestionTextFromAnswerLeak(text: string, q: any): string
       const ansRegex = new RegExp(`\\b${escapedAns}\\b`, "gi");
       if (ansRegex.test(suffix)) {
         suffix = suffix.replace(ansRegex, "_____");
-      } else if (!suffix.includes("_____")) {
-        // Replace standalone numbers at end of suffix with _____
-        suffix = suffix.replace(/\b\d+\b/g, "_____");
       }
 
       sanitized = `${prefix}${suffix}`;
@@ -152,15 +149,17 @@ export function isInstructionText(text: string | undefined | null): boolean {
     "study ",
   ];
 
-  const startsWithDirective = directivePatterns.some((pattern) => lower.startsWith(pattern));
+  // Long multi-sentence texts are passages even if they happen to start with "Use" or "Find"
+  const startsWithDirective = isShort && directivePatterns.some((pattern) => lower.startsWith(pattern));
   const containsDirectivePhrase =
+    isShort && (
     lower.includes("following words") ||
     lower.includes("following text") ||
     lower.includes("following problems") ||
     lower.includes("following sentences") ||
     lower.includes("correct form") ||
     lower.includes("in the blank") ||
-    lower.includes("correct option");
+    lower.includes("correct option"));
 
   if (startsWithDirective || containsDirectivePhrase) {
     return true;
@@ -187,30 +186,47 @@ export function normalizeQuestion<T = any>(q: T, answerKeyMap?: Record<string, a
   const type = (qObj.type as string) || "MULTIPLE_CHOICE";
   const text = normalizeQuestionText(qObj);
 
-  const template = qObj.template as string | undefined;
+  let template = qObj.template as string | undefined;
   let blanks = qObj.blanks as Array<Record<string, unknown>> | undefined;
   let pairs = qObj.pairs as Array<Record<string, unknown>> | undefined;
   let items = qObj.items as string[] | undefined;
   const qId = qObj.id as string | undefined;
-  const correctAnswer = (qObj.correctAnswer as string) || (qId && answerKeyMap && answerKeyMap[qId] ? String(answerKeyMap[qId]) : undefined);
+  const keyedAnswer = qId && answerKeyMap ? answerKeyMap[qId] : undefined;
+  // Use ?? so a legitimate answer of 0 is preserved
+  const rawCorrect = qObj.correctAnswer ?? (typeof keyedAnswer === "object" ? undefined : keyedAnswer);
+  const correctAnswer = rawCorrect === undefined || rawCorrect === null || rawCorrect === "" ? undefined : rawCorrect;
 
   // 1. Normalize FILL_IN_BLANK
   if (type === "FILL_IN_BLANK") {
     if (!blanks || !Array.isArray(blanks) || blanks.length === 0) {
-      const defaultAns = correctAnswer || "answer";
-      blanks = [{ id: "blank1", correctAnswer: defaultAns }];
+      // Without any answer the question cannot be graded; leave blanks empty so validation flags it
+      blanks = correctAnswer !== undefined ? [{ id: "blank1", correctAnswer: String(correctAnswer) }] : [];
+    } else if (keyedAnswer && typeof keyedAnswer === "object" && !Array.isArray(keyedAnswer)) {
+      // Answer key may provide per-blank answers: { blank1: "...", blank2: "..." }
+      const keyed = keyedAnswer as Record<string, unknown>;
+      blanks = blanks.map((b) =>
+        b.correctAnswer === undefined || b.correctAnswer === null || b.correctAnswer === ""
+          ? { ...b, correctAnswer: keyed[b.id as string] !== undefined ? String(keyed[b.id as string]) : b.correctAnswer }
+          : b
+      );
     }
 
-    if (!template || typeof template !== "string") {
-      // Keep existing template if present
-    } else {
-      blanks.forEach((b: Record<string, unknown>) => {
-        const ansStr = (b.correctAnswer as string) || (b.baseVerb as string) || "";
+    // Ensure every blank has a stable id matching its [blankN] tag
+    blanks = blanks.map((b, idx) => ({ ...b, id: (b.id as string) || `blank${idx + 1}` }));
+
+    if (template && typeof template === "string") {
+      // Normalise bare "[blank]" tags to "[blank1]", "[blank2]", ... so they match blank ids
+      let bareIdx = 0;
+      template = template.replace(/\[blank\]/gi, () => `[blank${++bareIdx}]`);
+
+      // Strip "(answer)" hints that leak the solution into the template
+      for (const b of blanks) {
+        const ansStr = String(b.correctAnswer ?? "");
         if (ansStr) {
           const escapedAns = ansStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          template.replace(new RegExp(`\\(${escapedAns}\\)`, "gi"), "");
+          template = template.replace(new RegExp(`\\s*\\(${escapedAns}\\)`, "gi"), "");
         }
-      });
+      }
     }
   }
 
@@ -230,9 +246,12 @@ export function normalizeQuestion<T = any>(q: T, answerKeyMap?: Record<string, a
               right: String(right).trim(),
             };
           }
-          return { id: `pair_${idx + 1}`, left: String(item), right: String(item) };
-        });
+          return parsePairString(String(item), idx);
+        }).filter((p): p is { id: string; left: string; right: string } => p !== null && p.right !== "");
       }
+    }
+    if (pairs) {
+      pairs = pairs.map((p, idx) => ({ ...p, id: (p.id as string) || `pair_${idx + 1}` }));
     }
   } else {
     pairs = undefined;
@@ -249,6 +268,16 @@ export function normalizeQuestion<T = any>(q: T, answerKeyMap?: Record<string, a
     items = undefined;
   }
 
+  // ORDERING needs a correctOrder: take it from the answer key, else assume items were authored in order
+  let correctOrder = qObj.correctOrder as string[] | undefined;
+  if (type === "ORDERING" && (!Array.isArray(correctOrder) || correctOrder.length === 0)) {
+    if (Array.isArray(keyedAnswer)) {
+      correctOrder = (keyedAnswer as unknown[]).map(String);
+    } else if (Array.isArray(items)) {
+      correctOrder = [...items];
+    }
+  }
+
   return {
     ...qObj,
     type,
@@ -257,6 +286,7 @@ export function normalizeQuestion<T = any>(q: T, answerKeyMap?: Record<string, a
     blanks,
     pairs,
     items,
+    correctOrder,
     correctAnswer,
   };
 }
@@ -288,13 +318,8 @@ export function normalizeSection<T = any>(
     titleLower.includes("comprehension") ||
     titleLower.includes("reading");
 
-  if (isReadingSection && (!passage || passage.trim().length < 50)) {
-    passage =
-      "Maya stood at the edge of the school science fair hall, holding her handmade solar-powered glider. " +
-      "Her heart raced as the judges walked toward her booth. She had worked on the lightweight wing design for three weeks, " +
-      "testing it repeatedly in her back garden until the balance was perfect. Although her classmates had built flashier displays with bright neon lights, " +
-      "Maya focused entirely on clean engineering and efficient energy transfer. When Mr. Vance, the lead judge, asked her to explain how the solar cells powered the micro-motor, " +
-      "Maya took a deep breath, smiled, and began to explain with confident precision.";
+  if (isReadingSection && passage && passage.trim().length === 0) {
+    passage = undefined;
   }
 
   const normalizedQuestions = (secObj.questions || []).map((q: any) => {
@@ -312,14 +337,15 @@ export function normalizeSection<T = any>(
             right: String(right).trim(),
           };
         }
-        return { id: `pair_${idx + 1}`, left: String(item), right: String(item) };
-      });
+        return parsePairString(String(item), idx);
+      }).filter((p: { right: string } | null) => p !== null && p.right !== "");
       qNorm = { ...qNorm, pairs: inheritedPairs };
     }
 
     const qItems = qNorm.items as string[] | undefined;
     if (qNorm.type === "ORDERING" && (!qItems || qItems.length === 0) && secItems && Array.isArray(secItems)) {
-      qNorm = { ...qNorm, items: secItems };
+      const existingOrder = qNorm.correctOrder as string[] | undefined;
+      qNorm = { ...qNorm, items: secItems, correctOrder: existingOrder && existingOrder.length > 0 ? existingOrder : [...secItems] };
     }
 
     return qNorm;
@@ -333,4 +359,9 @@ export function normalizeSection<T = any>(
   };
 }
 
-
+/** Parses "left - right", "left: right" or "left -> right" into a pair; returns null if it can't be split. */
+function parsePairString(raw: string, idx: number): { id: string; left: string; right: string } | null {
+  const match = raw.match(/^(.+?)\s*(?:->|→|=>|:|\s-\s|\s–\s)\s*(.+)$/);
+  if (!match) return null;
+  return { id: `pair_${idx + 1}`, left: match[1].trim(), right: match[2].trim() };
+}

@@ -1,29 +1,9 @@
-export type LearningDomain =
-  | "Grammar"
-  | "Spelling"
-  | "Vocabulary"
-  | "Reading"
-  | "Inference"
-  | "Maths"
-  | "Long Division"
-  | "Fractions"
-  | "Decimals"
-  | "Geography"
-  | "Writing";
+import { SUBJECTS, Subject, isSubject } from "@/lib/curriculum/frameworks";
 
-export const ALL_LEARNING_DOMAINS: LearningDomain[] = [
-  "Grammar",
-  "Spelling",
-  "Vocabulary",
-  "Reading",
-  "Inference",
-  "Maths",
-  "Long Division",
-  "Fractions",
-  "Decimals",
-  "Geography",
-  "Writing",
-];
+/** Learning Engine cards are subjects; finer topics (division, fractions, inference...) are skills inside them. */
+export type LearningDomain = Subject;
+
+export const ALL_LEARNING_DOMAINS: LearningDomain[] = [...SUBJECTS];
 
 export type RecommendationType =
   | "Increase difficulty"
@@ -37,8 +17,19 @@ export interface RecommendationResult {
   reason: string;
 }
 
+const DIFFICULTY_LADDER = ["Beginner", "Intermediate", "Advanced", "Challenge"] as const;
+
+const SUBJECT_ALIASES: Record<string, Subject> = {
+  comprehension: "Reading",
+  "creative writing": "Writing",
+  math: "Maths",
+  mathematics: "Maths",
+};
+
 /**
- * Determine which learning domains a question belongs to.
+ * Determine which subjects a question counts towards.
+ * A section whose subject is a known subject decides it directly; mixed sections (e.g. "Challenge Star")
+ * fall back to keywords, matched on word boundaries so "summer" doesn't count as "sum".
  */
 export function classifyQuestionDomains(
   sectionTitle: string,
@@ -46,116 +37,113 @@ export function classifyQuestionDomains(
   questionText: string,
   questionType: string
 ): LearningDomain[] {
+  const declared = isSubject(sectionSubject) ? sectionSubject : SUBJECT_ALIASES[sectionSubject.trim().toLowerCase()];
+  if (declared) return [declared];
+
   const domains: Set<LearningDomain> = new Set();
   const text = (questionText + " " + sectionTitle + " " + sectionSubject).toLowerCase();
+  const subject = (sectionSubject + " " + sectionTitle).toLowerCase();
+  const has = (pattern: RegExp) => pattern.test(text);
 
-  // Grammar
-  if (text.includes("grammar") || text.includes("verb") || text.includes("noun") || text.includes("punctuation") || text.includes("semicolon") || text.includes("sentence")) {
+  if (has(/\b(grammar|verbs?|nouns?|adjectives?|adverbs?|pronouns?|punctuation|semicolons?|commas?|apostrophes?|tenses?|conjunctions?)\b/)) {
     domains.add("Grammar");
   }
-
-  // Spelling
-  if (text.includes("spell") || text.includes("spelling") || text.includes("missing letter")) {
+  if (has(/\b(spell|spelling|spelled|spelt|missing letters?)\b/)) {
     domains.add("Spelling");
   }
-
-  // Vocabulary
-  if (text.includes("vocab") || text.includes("definition") || text.includes("meaning") || text.includes("synonym") || text.includes("opposite")) {
+  if (has(/\b(vocab|vocabulary|definitions?|meanings?|synonyms?|antonyms?|opposites?)\b/)) {
     domains.add("Vocabulary");
   }
-
-  // Reading & Inference
-  if (text.includes("comprehension") || text.includes("passage") || text.includes("read") || text.includes("author") || text.includes("text")) {
+  if (/\b(reading|comprehension)\b/.test(subject) || has(/\b(passage|author|according to the (text|story|passage))\b/)) {
     domains.add("Reading");
-    if (text.includes("why") || text.includes("explain") || text.includes("infer") || text.includes("crucial") || text.includes("reason")) {
-      domains.add("Inference");
-    }
   }
-
-  // Long Division
-  if (text.includes("divide") || text.includes("division") || text.includes("÷") || text.includes("/")) {
-    domains.add("Long Division");
+  if (
+    /\bmaths?\b/.test(subject) ||
+    has(/\b(maths?|calculate|add|addition|sum|total|subtract|minus|plus|multiply|times|solve|divide|divided|division|fractions?|decimals?)\b/) ||
+    /[÷×]/.test(text) ||
+    questionType === "NUMBER_INPUT"
+  ) {
     domains.add("Maths");
   }
-
-  // Fractions
-  if (text.includes("fraction") || text.includes("1/2") || text.includes("1/4") || text.includes("3/4") || text.includes("denominator")) {
-    domains.add("Fractions");
-    domains.add("Maths");
-  }
-
-  // Decimals
-  if (text.includes("decimal") || text.includes("0.") || text.includes("point")) {
-    domains.add("Decimals");
-    domains.add("Maths");
-  }
-
-  // Maths (General)
-  if (text.includes("math") || text.includes("calculate") || text.includes("add") || text.includes("sum") || text.includes("solve") || questionType === "NUMBER_INPUT") {
-    domains.add("Maths");
-  }
-
-  // Geography
-  if (text.includes("geography") || text.includes("capital") || text.includes("country") || text.includes("ocean") || text.includes("sea") || text.includes("continent") || text.includes("earth")) {
+  if (has(/\b(geography|capitals?|country|countries|oceans?|seas?|continents?|rivers?|mountains?|maps?)\b/)) {
     domains.add("Geography");
   }
-
-  // Writing
-  if (text.includes("essay") || text.includes("story") || text.includes("write") || text.includes("describe") || questionType === "LONG_TEXT" || questionType === "PARAGRAPH_ANSWER") {
+  if (has(/\b(essay|story|write|writing|describe|paragraph)\b/) || questionType === "LONG_TEXT" || questionType === "PARAGRAPH_ANSWER") {
     domains.add("Writing");
   }
 
-  // Fallback defaults based on subject
   if (domains.size === 0) {
-    if (sectionSubject.toLowerCase().includes("math")) domains.add("Maths");
-    else if (sectionSubject.toLowerCase().includes("eng")) domains.add("Grammar");
-    else if (sectionSubject.toLowerCase().includes("geo")) domains.add("Geography");
+    if (subject.includes("math")) domains.add("Maths");
+    else if (subject.includes("eng") || subject.includes("grammar")) domains.add("Grammar");
+    else if (subject.includes("geo")) domains.add("Geography");
     else domains.add("Reading");
   }
 
   return Array.from(domains);
 }
 
+function shiftDifficulty(current: string, steps: number): string {
+  const idx = DIFFICULTY_LADDER.indexOf(current as (typeof DIFFICULTY_LADDER)[number]);
+  const base = idx === -1 ? 1 : idx; // Unknown values are treated as Intermediate
+  const next = Math.min(DIFFICULTY_LADDER.length - 1, Math.max(0, base + steps));
+  return DIFFICULTY_LADDER[next];
+}
+
 /**
  * Deterministically evaluate recommendation & next difficulty level based on domain metrics.
+ * Difficulty only ever moves one level per attempt, so a parent override is adjusted gradually
+ * rather than being thrown away.
  */
 export function evaluateDomainRecommendation(
   avgAccuracy: number,
   attemptsCount: number,
   currentDifficulty: string = "Intermediate"
 ): RecommendationResult {
-  // Rule set 1: Challenge
-  if (avgAccuracy >= 92 && attemptsCount >= 2 && currentDifficulty === "Advanced") {
+  const current = shiftDifficulty(currentDifficulty, 0);
+
+  // Rule set 1: Challenge (reached from Advanced, and kept while performance stays this high)
+  if (avgAccuracy >= 92 && attemptsCount >= 2 && (current === "Advanced" || current === "Challenge")) {
     return {
       recommendation: "Challenge",
       nextDifficulty: "Challenge",
-      reason: `Flawless mastery (${Math.round(avgAccuracy)}% avg across ${attemptsCount} attempts). Ready for Super Challenge & Speed Quests!`,
+      reason: `Flawless mastery (${Math.round(avgAccuracy)}% recent accuracy across ${attemptsCount} attempts). Ready for Super Challenge & Speed Quests!`,
     };
   }
 
-  // Rule set 2: Increase difficulty
+  // Rule set 2: Increase difficulty (never past Advanced here; Challenge needs rule 1)
   if (avgAccuracy >= 82 && attemptsCount >= 1) {
-    const nextDiff = currentDifficulty === "Beginner" ? "Intermediate" : "Advanced";
+    if (current === "Challenge" || current === "Advanced") {
+      return {
+        recommendation: "Keep same",
+        nextDifficulty: current,
+        reason:
+          current === "Challenge"
+            ? `Strong performance (${Math.round(avgAccuracy)}% recent accuracy). Staying at Challenge level.`
+            : `Strong performance (${Math.round(avgAccuracy)}% recent accuracy). Keep it above 92% to unlock Challenge level.`,
+      };
+    }
+    const nextDiff = shiftDifficulty(current, 1);
     return {
       recommendation: "Increase difficulty",
       nextDifficulty: nextDiff,
-      reason: `Strong performance (${Math.round(avgAccuracy)}% avg). Increase difficulty to ${nextDiff} for greater growth.`,
+      reason: `Strong performance (${Math.round(avgAccuracy)}% recent accuracy). Increase difficulty to ${nextDiff} for greater growth.`,
     };
   }
 
   // Rule set 3: Keep same
-  if (avgAccuracy >= 65 && avgAccuracy < 82) {
+  if (avgAccuracy >= 65) {
     return {
       recommendation: "Keep same",
-      nextDifficulty: currentDifficulty || "Intermediate",
-      reason: `Steady learning zone (${Math.round(avgAccuracy)}% avg). Maintain current ${currentDifficulty} difficulty to consolidate skills.`,
+      nextDifficulty: current,
+      reason: `Steady learning zone (${Math.round(avgAccuracy)}% recent accuracy). Maintain current ${current} difficulty to consolidate skills.`,
     };
   }
 
-  // Rule set 4: Focus & Support
+  // Rule set 4: Focus & Support (step down one level)
+  const lower = shiftDifficulty(current, -1);
   return {
     recommendation: "Focus & Support",
-    nextDifficulty: "Beginner",
-    reason: `Requires reinforcement (${Math.round(avgAccuracy)}% avg). Focus on fundamental exercises for targeted support.`,
+    nextDifficulty: lower,
+    reason: `Requires reinforcement (${Math.round(avgAccuracy)}% recent accuracy). Moving to ${lower} for targeted support.`,
   };
 }

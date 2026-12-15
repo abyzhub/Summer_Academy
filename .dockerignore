@@ -1,0 +1,19 @@
+# Never bake secrets or local data into the image
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+prisma/backups
+data
+
+# Rebuilt inside the image
+node_modules
+.next
+out
+
+# Misc
+.git
+.DS_Store
+npm-debug.log*
+coverage

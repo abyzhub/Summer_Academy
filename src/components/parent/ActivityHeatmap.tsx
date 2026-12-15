@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 
 interface AttemptActivity {
   completedAt: string | Date;
@@ -13,15 +13,27 @@ interface Props {
   daysCount?: number;
 }
 
+/** Calendar date in the viewer's local timezone (toISOString would bucket by UTC). */
+function localDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function ActivityHeatmap({ attempts, daysCount = 30 }: Props) {
+  // Local dates differ between server and browser timezones, so only compute after mount
+  const [today, setToday] = useState<Date | null>(null);
+  useEffect(() => {
+    setToday(new Date());
+  }, []);
+
+  if (!today) return null;
+
   // Generate last N days array
-  const today = new Date();
   const days: Array<{ dateStr: string; label: string; count: number }> = [];
 
   for (let i = daysCount - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split("T")[0];
+    const dateStr = localDateKey(d);
     const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     days.push({ dateStr, label, count: 0 });
   }
@@ -29,7 +41,7 @@ export function ActivityHeatmap({ attempts, daysCount = 30 }: Props) {
   // Aggregate attempt counts per date
   const dayMap = new Map(days.map((day) => [day.dateStr, day]));
   attempts.forEach((a) => {
-    const dStr = new Date(a.completedAt).toISOString().split("T")[0];
+    const dStr = localDateKey(new Date(a.completedAt));
     if (dayMap.has(dStr)) {
       dayMap.get(dStr)!.count += 1;
     }

@@ -1,11 +1,11 @@
 import React from "react";
 import { notFound } from "next/navigation";
-import { getWorksheetById } from "@/repositories/worksheet.repository";
+import { getWorksheetById, getAttemptReview } from "@/repositories/worksheet.repository";
 import { getStudentById } from "@/repositories/student.repository";
+import { getDraft } from "@/repositories/draft.repository";
+import { getSettings } from "@/repositories/settings.repository";
 import { WorksheetSession } from "@/components/WorksheetSession";
-import { WorksheetSection } from "@/types/worksheet.types";
-
-import { evaluateWorksheetAttempt } from "@/lib/worksheet-loader";
+import { toPublicSections, worksheetSeed } from "@/lib/worksheet-public";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -24,89 +24,44 @@ export default async function WorksheetPage({ params, searchParams }: PageProps)
   const { id: studentId, worksheetId } = await params;
   const { mode } = await searchParams;
 
-  const [student, worksheet, latestAttempt] = await Promise.all([
+  const [student, worksheet, latestAttempt, settings] = await Promise.all([
     getStudentById(studentId),
-    getWorksheetById(worksheetId),
+    getWorksheetById(worksheetId, { studentId }),
     prisma.worksheetAttempt.findFirst({
       where: { studentId, worksheetId },
-      include: { answers: true },
       orderBy: { completedAt: "desc" },
     }),
+    getSettings(),
   ]);
 
   if (!student || !worksheet) {
     notFound();
   }
 
-  // If worksheet contains pre-structured sections (e.g. from JSON definition), pass sections directly
-  const wsTyped = worksheet as unknown as {
-    sections?: WorksheetSection[];
-    questions: Array<{ id: string; text: string; type: string; options: string | string[]; points: number }>;
-  };
-  const sections = wsTyped.sections;
-  const questions = !sections && wsTyped.questions
-    ? wsTyped.questions.map((q) => ({
-        id: q.id,
-        text: q.text,
-        type: q.type,
-        options: typeof q.options === "string" ? (q.options ? JSON.parse(q.options) : []) : (q.options || []),
-        points: q.points,
-      }))
-    : undefined;
+  // Answers are stripped before anything reaches the browser; solutions are only sent with a result
+  const sections = toPublicSections(worksheet.sections, worksheetSeed(studentId, worksheetId));
 
   let initialResult = null;
   let initialAnswers = undefined;
+  let initialDraft = null;
 
   if (latestAttempt && mode !== "retake") {
-    const answersMap: Record<string, unknown> = {};
-
-    if (latestAttempt.answersJson) {
-      try {
-        const parsedArr: Array<{ questionId: string; value: unknown }> = JSON.parse(latestAttempt.answersJson);
-        if (Array.isArray(parsedArr)) {
-          parsedArr.forEach((item) => {
-            answersMap[item.questionId] = item.value;
-          });
-        }
-      } catch {}
-    } else if (Array.isArray(latestAttempt.answers)) {
-      latestAttempt.answers.forEach((ans) => {
-        let val: unknown = ans.value;
-        try {
-          val = JSON.parse(ans.value);
-        } catch {}
-        answersMap[ans.questionId] = val;
-      });
-    }
-
-    initialAnswers = answersMap;
-
-    let evalResult = null;
-    if (sections && sections.length > 0) {
-      evalResult = evaluateWorksheetAttempt(
-        {
-          id: worksheet.id,
-          title: worksheet.title,
-          description: worksheet.description || "",
-          gradeLevel: student.grade,
-          subject: worksheet.subject,
-          sections,
-        },
-        answersMap
-      );
-    }
-
+    const review = await getAttemptReview(latestAttempt);
+    initialAnswers = review?.answers;
     initialResult = {
       attempt: latestAttempt,
       score: latestAttempt.score,
       totalQuestions: latestAttempt.totalQuestions,
-      pointsEarned: latestAttempt.score * 10,
+      pointsEarned: latestAttempt.pointsEarned,
       previousXP: student.totalXP,
       newXP: student.totalXP,
       badgesEarnedCount: 0,
-      sectionScores: evalResult?.sectionScores,
-      questionResults: evalResult?.questionResults,
+      sectionScores: review?.sectionScores,
+      questionResults: review?.questionResults,
+      solutions: review?.solutions,
     };
+  } else {
+    initialDraft = await getDraft(studentId, worksheetId);
   }
 
   return (
@@ -118,9 +73,10 @@ export default async function WorksheetPage({ params, searchParams }: PageProps)
         worksheetTitle={worksheet.title}
         worksheetSubject={worksheet.subject}
         sections={sections}
-        questions={questions}
         initialResult={initialResult}
         initialAnswers={initialAnswers}
+        initialDraft={initialDraft}
+        soundDefault={settings.volumeEnabled}
       />
     </div>
   );

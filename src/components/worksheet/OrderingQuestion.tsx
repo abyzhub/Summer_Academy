@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React from "react";
 import { OrderingQuestion as OrderingType } from "@/types/worksheet.types";
 import { ChevronUp, ChevronDown, GripVertical, HelpCircle } from "lucide-react";
 
@@ -12,32 +12,9 @@ interface Props {
 }
 
 export function OrderingQuestion({ question, value = [], onChange, disabled }: Props) {
-  const qItems = question.items || [];
-
-  const initialShuffledItems = React.useMemo(() => {
-    if (!qItems || qItems.length <= 1) return qItems;
-
-    const copy = [...qItems];
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-
-    if (copy.every((it, idx) => it === qItems[idx])) {
-      copy.push(copy.shift()!);
-    }
-
-    return copy;
-  }, [question.id, qItems]);
-
-  // Initialize current order with value or initialShuffledItems
-  const items = value && value.length > 0 ? value : initialShuffledItems;
-
-  useEffect(() => {
-    if ((!value || value.length === 0) && initialShuffledItems.length > 0) {
-      onChange(initialShuffledItems);
-    }
-  }, [value, initialShuffledItems, onChange]);
+  // Items arrive already shuffled from the server (see toPublicSections), so render them as-is.
+  // The question only counts as answered once the student actually moves something.
+  const items = value && value.length > 0 ? value : question.items || [];
 
   const moveItem = (index: number, direction: "up" | "down") => {
     const newItems = [...items];

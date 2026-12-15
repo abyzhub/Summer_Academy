@@ -3,6 +3,10 @@ import { getWorksheetDefinitionById, getAllWorksheetDefinitions } from "@/lib/wo
 import { WorksheetSession } from "@/components/WorksheetSession";
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
+import { redirect } from "next/navigation";
+import { isParentAuthenticated } from "@/lib/parent-session";
+import { normalizeSection } from "@/lib/worksheet-normalizer";
+import { toPublicSections } from "@/lib/worksheet-public";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +15,11 @@ interface Props {
 }
 
 export default async function WorksheetPreviewPage({ searchParams }: Props) {
+  // Previewing is a parent tool; it would otherwise let kids browse every worksheet
+  if (!(await isParentAuthenticated())) {
+    redirect("/parent");
+  }
+
   const { id } = await searchParams;
   const allDefinitions = getAllWorksheetDefinitions();
   const selectedId = id || allDefinitions[0]?.id || "ws_summer_mastery_5th";
@@ -60,7 +69,8 @@ export default async function WorksheetPreviewPage({ searchParams }: Props) {
           worksheetId={definition.id}
           worksheetTitle={definition.title}
           worksheetSubject={definition.subject}
-          sections={definition.sections}
+          sections={toPublicSections(definition.sections.map((s) => normalizeSection(s)))}
+          previewMode
         />
       </div>
     </div>

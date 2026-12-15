@@ -8,67 +8,71 @@ generator client {
 }
 
 model Student {
-  id                        String             @id @default(cuid())
-  name                      String
-  grade                     String             // e.g., "2nd Class", "5th Class"
-  country                   String             @default("Ireland")
-  curriculum                String             @default("Irish Primary Curriculum")
-  nativeLanguage            String             @default("English")
-  englishProficiency        String             @default("Native")
-  parentTeachingPreference  String             @default("High rigor with non-fiction stories and creative challenges")
-  preferredThemes           String             @default("[\"Space Exploration\", \"Ancient History\", \"Ocean & Wildlife\"]") // JSON array string
-  currentStrengths          String             @default("[\"Reading Comprehension\", \"Vocabulary\"]") // JSON array string
-  currentWeaknesses         String             @default("[\"Long Division\", \"Punctuation\"]") // JSON array string
-  difficultyPreference      String             @default("One notch above school grade level")
-  currentProgression        String             @default("Grade 5 Standard Mastery & Acceleration")
-  completedConcepts         String             @default("[\"Basic Multiplication\", \"Noun & Verb Identification\", \"Capitalization\"]") // JSON array string
-  conceptsNotYetIntroduced  String             @default("[\"Calculus\", \"Subjunctive Mood\", \"Organic Chemistry\"]") // JSON array string
-  totalXP                   Int                @default(0)
-  currentStreak             Int                @default(0)
-  highestStreak             Int                @default(0)
-  createdAt                 DateTime           @default(now())
-  updatedAt                 DateTime           @updatedAt
+  id                       String   @id @default(cuid())
+  name                     String
+  grade                    String // e.g., "2nd Class", "5th Class"
+  country                  String   @default("Ireland")
+  curriculum               String   @default("Irish Primary Curriculum")
+  nativeLanguage           String   @default("English")
+  englishProficiency       String   @default("Native")
+  parentTeachingPreference String   @default("High rigor with non-fiction stories and creative challenges")
+  preferredThemes          String   @default("[\"Space Exploration\", \"Ancient History\", \"Ocean & Wildlife\"]") // JSON array string
+  currentStrengths         String   @default("[\"Reading Comprehension\", \"Vocabulary\"]") // JSON array string
+  currentWeaknesses        String   @default("[\"Long Division\", \"Punctuation\"]") // JSON array string
+  difficultyPreference     String   @default("One notch above school grade level")
+  currentProgression       String   @default("Grade 5 Standard Mastery & Acceleration")
+  completedConcepts        String   @default("[\"Basic Multiplication\", \"Noun & Verb Identification\", \"Capitalization\"]") // JSON array string
+  conceptsNotYetIntroduced String   @default("[\"Calculus\", \"Subjunctive Mood\", \"Organic Chemistry\"]") // JSON array string
+  totalXP                  Int      @default(0)
+  currentStreak            Int      @default(0)
+  highestStreak            Int      @default(0)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 
   // Relations
-  badges          Badge[]            // Many-to-many implicit relationship with Badge
+  badges          Badge[] // Many-to-many implicit relationship with Badge
   xpEvents        XPEvent[]
   attempts        WorksheetAttempt[]
-  skillProgress   SkillProgress[]
+  skills          StudentSkill[]
   domainAnalytics DomainAnalytics[]
   aiWorksheets    AIWorksheet[]
   lessonPlans     LessonPlan[]
   theme           Theme?
   answers         Answer[]
+  drafts          WorksheetDraft[]
 }
 
 model Worksheet {
-  id          String             @id @default(cuid())
-  title       String
-  description String?
-  gradeLevel  String             // e.g., "2nd Class", "5th Class"
-  subject     String             // e.g., "Math", "English"
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+  id                String   @id @default(cuid())
+  title             String
+  description       String?
+  gradeLevel        String // e.g., "2nd Class", "5th Class"
+  subject           String // e.g., "Math", "English"
+  archived          Boolean  @default(false) // Soft-deleted: hidden from students, attempt history kept
+  assignedStudentId String? // Set for AI worksheets generated for one specific child
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   // Relations
-  questions   Question[]
-  attempts    WorksheetAttempt[]
+  questions Question[]
+  attempts  WorksheetAttempt[]
+  drafts    WorksheetDraft[]
 }
 
 model Question {
-  id            String      @id @default(cuid())
+  id            String    @id @default(cuid())
   worksheetId   String
-  worksheet     Worksheet   @relation(fields: [worksheetId], references: [id], onDelete: Cascade)
+  worksheet     Worksheet @relation(fields: [worksheetId], references: [id], onDelete: Cascade)
   text          String
-  type          String      // e.g., "MULTIPLE_CHOICE", "INPUT"
-  options       String      // JSON string of array of choices for multiple choice, empty for input
+  type          String // e.g., "MULTIPLE_CHOICE", "INPUT"
+  options       String // JSON string of array of choices for multiple choice, empty for input
   correctAnswer String
-  points        Int         @default(10)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  points        Int       @default(10)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   // Relations
-  answers       Answer[]
+  answers Answer[]
 }
 
 model Answer {
@@ -79,21 +83,21 @@ model Answer {
   attempt    WorksheetAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   studentId  String
   student    Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  value      String           // Student's answer value
+  value      String // Student's answer value
   isCorrect  Boolean
   createdAt  DateTime         @default(now())
 }
 
 model Badge {
-  id          String    @id @default(cuid())
-  name        String    @unique
+  id          String   @id @default(cuid())
+  name        String   @unique
   description String
-  icon        String    // Emoji or lucide icon name
-  xpThreshold Int       @default(0) // Minimum XP to earn this badge automatically (optional)
-  createdAt   DateTime  @default(now())
+  icon        String // Emoji or lucide icon name
+  xpThreshold Int      @default(0) // Minimum XP to earn this badge automatically (optional)
+  createdAt   DateTime @default(now())
 
   // Relations
-  students    Student[] // Implicit many-to-many
+  students Student[] // Implicit many-to-many
 }
 
 model XPEvent {
@@ -105,25 +109,43 @@ model XPEvent {
   createdAt   DateTime @default(now())
 }
 
+// Skill library: framework baselines (seeded) plus skills parents create
 model Skill {
-  id         String          @id @default(cuid())
-  name       String          @unique
-  category   String          // e.g., "Math", "Reading"
-  gradeLevel String          // e.g., "2nd Class"
-  createdAt  DateTime        @default(now())
+  id               String   @id @default(cuid())
+  framework        String // e.g. "ie-primary", or "custom" for parent-created skills
+  gradeLevel       String // e.g. "2nd Class"
+  subject          String // One of SUBJECTS in lib/curriculum/frameworks.ts
+  name             String
+  description      String   @default("")
+  sortOrder        Int      @default(0) // Teaching order within a subject
+  prerequisites    String   @default("[]") // JSON array of Skill ids
+  difficulty       Int      @default(5) // 1-10
+  masteryThreshold Int      @default(80) // Recent accuracy % needed to master
+  source           String   @default("STANDARD") // STANDARD | PARENT
+  createdAt        DateTime @default(now())
 
   // Relations
-  progress   SkillProgress[]
+  studentSkills StudentSkill[]
+
+  @@unique([framework, gradeLevel, name])
 }
 
-model SkillProgress {
-  id          String   @id @default(cuid())
-  studentId   String
-  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  skillId     String
-  skill       Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
-  proficiency Float    @default(0.0) // 0.0 to 100.0
-  lastUpdated DateTime @default(now()) @updatedAt
+// A child's active skill list with rolling mastery evidence
+model StudentSkill {
+  id                 String    @id @default(cuid())
+  studentId          String
+  student            Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  skillId            String
+  skill              Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  status             String    @default("LEARNING") // LEARNING | MASTERED | PAUSED
+  focus              Boolean   @default(false) // Parent priority: taught first and more often
+  addedBy            String    @default("BASELINE") // BASELINE | PARENT
+  questionsAttempted Int       @default(0)
+  questionsCorrect   Int       @default(0)
+  recentResults      String    @default("") // Most recent question outcomes, "1" correct / "0" wrong, newest last
+  masteredAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   @@unique([studentId, skillId])
 }
@@ -132,17 +154,18 @@ model DomainAnalytics {
   id               String   @id @default(cuid())
   studentId        String
   student          Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  domain           String   // "Grammar", "Spelling", "Vocabulary", "Reading", "Inference", "Maths", "Long Division", "Fractions", "Decimals", "Geography", "Writing"
+  domain           String // A subject from SUBJECTS (Maths, Reading, Writing, Grammar, Spelling, Vocabulary, Geography)
   accuracy         Float    @default(0.0) // 0.0 to 100.0%
   averageAccuracy  Float    @default(0.0) // Running average
-  totalTimeSeconds Int      @default(0)   // Total time in seconds
-  avgTimeSeconds   Int      @default(0)   // Avg time per attempt
+  recentAccuracy   Float    @default(0.0) // Recency-weighted accuracy that drives level changes
+  totalTimeSeconds Int      @default(0) // Total time in seconds
+  avgTimeSeconds   Int      @default(0) // Avg time per attempt
   attemptsCount    Int      @default(0)
   totalXP          Int      @default(0)
   currentStreak    Int      @default(0)
   highestStreak    Int      @default(0)
   difficulty       String   @default("Intermediate") // Beginner, Intermediate, Advanced, Challenge
-  recommendation   String   @default("Keep same")    // Increase difficulty, Keep same, Focus & Support, Challenge
+  recommendation   String   @default("Keep same") // Increase difficulty, Keep same, Focus & Support, Challenge
   recReason        String?
   updatedAt        DateTime @updatedAt
 
@@ -150,32 +173,32 @@ model DomainAnalytics {
 }
 
 model AIWorksheet {
-  id             String    @id @default(cuid())
+  id             String   @id @default(cuid())
   studentId      String
-  student        Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student        Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   title          String
   description    String?
   gradeLevel     String
   subject        String
-  status         String    @default("PENDING_APPROVAL") // PENDING_APPROVAL, APPROVED, REJECTED
-  htmlContent    String    // Rendered HTML content
-  jsonDefinition String    // Complete JSON structure
-  answerKey      String    // Answer key map
-  rubric         String    // Subjective evaluation rubric
-  explanation    String    // Explanations per question
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  status         String   @default("PENDING_APPROVAL") // PENDING_APPROVAL, APPROVED, REJECTED
+  htmlContent    String // Rendered HTML content
+  jsonDefinition String // Complete JSON structure
+  answerKey      String // Answer key map
+  rubric         String // Subjective evaluation rubric
+  explanation    String // Explanations per question
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model AILog {
-  id          String   @id @default(cuid())
-  service     String   // "LessonPlanner" | "WorksheetGenerator" | "AnswerGrader"
-  studentId   String?
-  prompt      String
-  response    String
-  tokensUsed  Int?
-  model       String   @default("gpt-4o-mini")
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  service    String // "LessonPlanner" | "WorksheetGenerator" | "AnswerGrader"
+  studentId  String?
+  prompt     String
+  response   String
+  tokensUsed Int?
+  model      String   @default("gpt-4o-mini")
+  createdAt  DateTime @default(now())
 }
 
 model Theme {
@@ -197,7 +220,7 @@ model LessonPlan {
   startDate   DateTime
   endDate     DateTime
   status      String   @default("ASSIGNED") // "ASSIGNED", "IN_PROGRESS", "COMPLETED"
-  jsonPlan    String?  // JSON Lesson plan generated by AI
+  jsonPlan    String? // JSON Lesson plan generated by AI
   createdAt   DateTime @default(now())
 }
 
@@ -210,11 +233,14 @@ model WorksheetAttempt {
   score          Int
   totalQuestions Int
   elapsedTime    Int       @default(0) // Duration in seconds
-  answersJson    String?   // JSON string of submitted student answers [{ questionId, value }]
+  pointsEarned   Int       @default(0) // Points scored on this attempt (XP awarded may be lower on retakes)
+  submissionId   String?   @unique // Client-generated idempotency key; prevents double-recording a submission
+  answersJson    String? // JSON string of submitted student answers [{ questionId, value }]
+  source         String    @default("SCREEN") // SCREEN, or PAPER when answers were read from photos
   completedAt    DateTime  @default(now())
 
   // Relations
-  answers        Answer[]
+  answers Answer[]
 }
 
 model Settings {
@@ -225,4 +251,18 @@ model Settings {
   volumeEnabled      Boolean  @default(true)
   localNetworkAccess Boolean  @default(true)
   updatedAt          DateTime @updatedAt
+}
+
+// In-progress (unsubmitted) answers, so a worksheet can be resumed on another device
+model WorksheetDraft {
+  id          String    @id @default(cuid())
+  studentId   String
+  student     Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  worksheetId String
+  worksheet   Worksheet @relation(fields: [worksheetId], references: [id], onDelete: Cascade)
+  answersJson String // JSON object { [questionId]: value }
+  elapsedTime Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([studentId, worksheetId])
 }

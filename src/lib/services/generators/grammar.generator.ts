@@ -31,6 +31,7 @@ export async function generateGrammarSection(
     userPrompt,
     jsonFormat: true,
     sectionId: sec.id,
+    mockSection: sec,
     targetDifficulty: sec.difficulty,
     curriculumTarget: sec.skills[0] || "Grammar & Syntax",
   });

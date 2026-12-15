@@ -1,14 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateDeterministicLessonPlan } from "@/lib/services/lesson-planner.service";
 import { generateAIWorksheetFromDeterministicPlan } from "@/lib/services/worksheet-generator.service";
+import { requireParent } from "@/lib/parent-session";
+import { prisma } from "@/lib/prisma";
 
 export async function POST(request: NextRequest) {
+  const denied = await requireParent();
+  if (denied) return denied;
+
   try {
     const body = await request.json();
     const { studentId } = body;
 
-    if (!studentId) {
+    if (!studentId || typeof studentId !== "string") {
       return NextResponse.json({ error: "Missing required studentId parameter" }, { status: 400 });
+    }
+
+    const student = await prisma.student.findUnique({ where: { id: studentId } });
+    if (!student) {
+      return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }
 
     // 1. Generate Deterministic Lesson Plan in pure TypeScript (NO LLM calls)

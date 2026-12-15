@@ -1,11 +1,38 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getWorksheetDefinitionById, evaluateWorksheetAttempt } from "@/lib/worksheet-loader";
 import { classifyQuestionDomains } from "@/lib/learning-engine";
-import { updateDomainAnalyticsForAttempt } from "@/repositories/analytics.repository";
+import { recordSkillProgress } from "@/repositories/student-skill.repository";
+import { updateDomainAnalyticsForAttempt, DomainAttemptStats } from "@/repositories/analytics.repository";
 import { normalizeSection } from "@/lib/worksheet-normalizer";
+import { buildSolutions } from "@/lib/worksheet-public";
+import { gradeSubjectiveAnswersWithAI } from "@/lib/services/answer-grader.service";
+import {
+  QuestionDefinition,
+  SectionSubject,
+  StudentAnswersMap,
+  WorksheetDefinition,
+} from "@/types/worksheet.types";
+
+export class WorksheetNotFoundError extends Error {
+  constructor(message = "Worksheet not found") {
+    super(message);
+    this.name = "WorksheetNotFoundError";
+  }
+}
+
+export class StudentNotFoundError extends Error {
+  constructor(message = "Student not found") {
+    super(message);
+    this.name = "StudentNotFoundError";
+  }
+}
+
+const MAX_ELAPSED_SECONDS = 24 * 60 * 60;
 
 export async function getWorksheets() {
   return prisma.worksheet.findMany({
+    where: { archived: false },
     include: {
       questions: true,
       attempts: true,
@@ -16,9 +43,14 @@ export async function getWorksheets() {
   });
 }
 
-export async function getWorksheetsByGrade(gradeLevel: string) {
+/** Worksheets a given student can see: their grade, not archived, and not assigned to a sibling. */
+export async function getWorksheetsForStudent(student: { id: string; grade: string }) {
   return prisma.worksheet.findMany({
-    where: { gradeLevel },
+    where: {
+      gradeLevel: student.grade,
+      archived: false,
+      OR: [{ assignedStudentId: null }, { assignedStudentId: student.id }],
+    },
     include: {
       questions: true,
     },
@@ -28,213 +60,343 @@ export async function getWorksheetsByGrade(gradeLevel: string) {
   });
 }
 
-export async function getWorksheetById(id: string) {
-  // 1. First check if a static JSON definition exists
+function parseJsonObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseJsonArray(raw: string | null | undefined): unknown[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+interface GradableWorksheet {
+  definition: WorksheetDefinition;
+  rubric: Record<string, unknown>;
+  answerKey: Record<string, unknown>;
+}
+
+/** Converts a parent-built (database) worksheet into the same section format the JSON/AI worksheets use. */
+function dbWorksheetToDefinition(ws: {
+  id: string;
+  title: string;
+  description: string | null;
+  gradeLevel: string;
+  subject: string;
+  questions: Array<{ id: string; text: string; type: string; options: string; correctAnswer: string; points: number }>;
+}): WorksheetDefinition {
+  const sectionId = "sec_default";
+  const questions: QuestionDefinition[] = ws.questions.map((q) => {
+    const base = { id: q.id, sectionId, text: q.text, points: q.points };
+    const options = parseJsonArray(q.options).map(String).filter(Boolean);
+
+    if (q.type === "MULTIPLE_CHOICE" && options.length > 0) {
+      return { ...base, type: "MULTIPLE_CHOICE", options, correctAnswer: q.correctAnswer };
+    }
+    if (q.type === "NUMBER_INPUT") {
+      return { ...base, type: "NUMBER_INPUT", correctAnswer: q.correctAnswer };
+    }
+    // "INPUT" (free text answer) and anything else become a single-blank fill-in question
+    return {
+      ...base,
+      type: "FILL_IN_BLANK",
+      template: "[blank1]",
+      blanks: [{ id: "blank1", correctAnswer: q.correctAnswer }],
+    };
+  });
+
+  return {
+    id: ws.id,
+    title: ws.title,
+    description: ws.description || "",
+    gradeLevel: ws.gradeLevel,
+    subject: ws.subject,
+    sections: [{ id: sectionId, title: "Questions", subject: ws.subject as SectionSubject, questions }],
+  };
+}
+
+/**
+ * Loads a worksheet with its full answer key for grading.
+ * Students only get worksheets that are published (approved, not archived) and meant for them.
+ */
+async function getGradableWorksheet(
+  id: string,
+  opts: { studentId?: string; includeUnpublished?: boolean } = {}
+): Promise<GradableWorksheet | null> {
+  const dbRow = await prisma.worksheet.findUnique({
+    where: { id },
+    include: { questions: true },
+  });
+
+  if (!opts.includeUnpublished && dbRow) {
+    if (dbRow.archived) return null;
+    if (dbRow.assignedStudentId && opts.studentId && dbRow.assignedStudentId !== opts.studentId) return null;
+  }
+
+  // 1. Static JSON definition
   const jsonWs = getWorksheetDefinitionById(id);
   if (jsonWs) {
-    const normalizedSections = jsonWs.sections.map((s) => normalizeSection(s));
     return {
-      id: jsonWs.id,
-      title: jsonWs.title,
-      description: jsonWs.description,
-      gradeLevel: jsonWs.gradeLevel,
-      subject: jsonWs.subject,
-      sections: normalizedSections,
-      questions: normalizedSections.flatMap((s) => s.questions),
+      definition: { ...jsonWs, sections: jsonWs.sections.map((s) => normalizeSection(s)) },
+      rubric: {},
+      answerKey: {},
     };
   }
 
-  // 2. Check if an AIWorksheet exists in DB
-  const aiWs = await prisma.aIWorksheet.findUnique({
-    where: { id },
-  });
+  // 2. AI generated worksheet
+  const aiWs = await prisma.aIWorksheet.findUnique({ where: { id } });
+  if (aiWs) {
+    if (!opts.includeUnpublished) {
+      if (aiWs.status !== "APPROVED") return null;
+      if (opts.studentId && aiWs.studentId !== opts.studentId) return null;
+    }
 
-  if (aiWs && aiWs.jsonDefinition) {
-    try {
-      const payload = JSON.parse(aiWs.jsonDefinition);
-      let answerKeyMap: Record<string, string> = {};
-      if (aiWs.answerKey) {
-        try { answerKeyMap = JSON.parse(aiWs.answerKey); } catch {}
-      } else if (payload.answerKey) {
-        answerKeyMap = payload.answerKey;
-      }
+    const payload = parseJsonObject(aiWs.jsonDefinition);
+    // Prefer the dedicated column, but fall back to the payload copy if the column is missing or corrupt
+    const answerKey = { ...(payload.answerKey as Record<string, unknown>), ...parseJsonObject(aiWs.answerKey) };
+    const rubric = { ...(payload.rubric as Record<string, unknown>), ...parseJsonObject(aiWs.rubric) };
+    const explanations = { ...(payload.explanation as Record<string, string>), ...parseJsonObject(aiWs.explanation) } as Record<string, string>;
 
-      if (payload.sections && Array.isArray(payload.sections)) {
-        const normalizedSections = payload.sections.map((s: Record<string, unknown>) => normalizeSection(s, answerKeyMap));
+    if (Array.isArray(payload.sections)) {
+      const sections = (payload.sections as Record<string, unknown>[]).map((s) => {
+        const normalized = normalizeSection(s, answerKey) as unknown as WorksheetDefinition["sections"][number];
         return {
-          id: aiWs.id,
-          title: aiWs.title || payload.title,
-          description: aiWs.description || payload.description,
-          gradeLevel: aiWs.gradeLevel || payload.gradeLevel,
-          subject: aiWs.subject || payload.subject,
-          sections: normalizedSections,
-          questions: normalizedSections.flatMap((s: { questions?: unknown[] }) => s.questions || []),
+          ...normalized,
+          questions: normalized.questions.map((q) => ({
+            ...q,
+            points: typeof q.points === "number" && q.points > 0 ? q.points : 10,
+            explanation: q.explanation || explanations[q.id],
+          })) as QuestionDefinition[],
         };
-      }
-    } catch (e) {
-      console.error("Failed to parse AIWorksheet jsonDefinition in getWorksheetById", e);
+      });
+      return {
+        definition: {
+          id: aiWs.id,
+          title: aiWs.title || String(payload.title || ""),
+          description: aiWs.description || String(payload.description || ""),
+          gradeLevel: aiWs.gradeLevel || String(payload.gradeLevel || ""),
+          subject: aiWs.subject || String(payload.subject || ""),
+          sections,
+        },
+        rubric,
+        answerKey,
+      };
     }
   }
 
-  // 3. Fallback to standard Worksheet table
-  return prisma.worksheet.findUnique({
-    where: { id },
-    include: {
-      questions: true,
-    },
-  });
+  // 3. Parent-built worksheet stored in the database
+  if (dbRow) {
+    return { definition: dbWorksheetToDefinition(dbRow), rubric: {}, answerKey: {} };
+  }
+
+  return null;
 }
 
-export async function submitWorksheetAttempt(
-  studentId: string,
-  worksheetId: string,
-  submittedAnswers: { questionId: string; value: unknown }[],
-  elapsedTime: number = 0
-) {
-  const answersMap: Record<string, unknown> = {};
+/** Full worksheet definition (including answers) — server-side use only; strip with toPublicSections before sending to a client. */
+export async function getWorksheetById(id: string, opts: { studentId?: string; includeUnpublished?: boolean } = {}) {
+  const gradable = await getGradableWorksheet(id, opts);
+  return gradable?.definition ?? null;
+}
+
+type EvalResult = ReturnType<typeof evaluateWorksheetAttempt>;
+
+/** Replaces local word-count grades for subjective questions with AI rubric grades and recomputes totals. */
+function applySubjectiveOverrides(
+  definition: WorksheetDefinition,
+  evalResult: EvalResult,
+  overrides: Record<string, { isCorrect: boolean; pointsEarned: number; feedback: string }>
+): EvalResult {
+  if (Object.keys(overrides).length === 0) return evalResult;
+
+  const questionResults = { ...evalResult.questionResults };
+  Object.entries(overrides).forEach(([qId, res]) => {
+    if (questionResults[qId]) questionResults[qId] = res;
+  });
+
+  let totalScore = 0;
+  let totalPointsEarned = 0;
+  const sectionScores = definition.sections.map((sec) => {
+    let score = 0;
+    let pointsEarned = 0;
+    let maxPoints = 0;
+    for (const q of sec.questions) {
+      const r = questionResults[q.id];
+      maxPoints += q.points;
+      if (r?.isCorrect) score += 1;
+      pointsEarned += r?.pointsEarned || 0;
+    }
+    totalScore += score;
+    totalPointsEarned += pointsEarned;
+    return { sectionId: sec.id, title: sec.title, subject: sec.subject, score, totalQuestions: sec.questions.length, pointsEarned, maxPoints };
+  });
+
+  return { ...evalResult, totalScore, totalPointsEarned, sectionScores, questionResults };
+}
+
+function buildDomainStats(definition: WorksheetDefinition, evalResult: EvalResult, elapsedTime: number): DomainAttemptStats {
+  const domainStats: DomainAttemptStats = {};
+  const questionCount = evalResult.totalQuestions || 1;
+  const timePerQuestion = Math.round(elapsedTime / questionCount);
+
+  definition.sections.forEach((sec) => {
+    sec.questions.forEach((q) => {
+      const qRes = evalResult.questionResults[q.id];
+      const isCorrect = qRes?.isCorrect || false;
+      const points = qRes?.pointsEarned || 0;
+
+      classifyQuestionDomains(sec.title, sec.subject, q.text, q.type).forEach((dom) => {
+        if (!domainStats[dom]) {
+          domainStats[dom] = { totalQuestions: 0, correctCount: 0, pointsEarned: 0, timeSeconds: 0 };
+        }
+        domainStats[dom].totalQuestions += 1;
+        if (isCorrect) domainStats[dom].correctCount += 1;
+        domainStats[dom].pointsEarned += points;
+        domainStats[dom].timeSeconds += timePerQuestion;
+      });
+    });
+  });
+
+  return domainStats;
+}
+
+/** Rebuilds the response for an attempt that was already recorded (duplicate submit / retried request). */
+async function buildResultForExistingAttempt(attemptId: string) {
+  const attempt = await prisma.worksheetAttempt.findUniqueOrThrow({
+    where: { id: attemptId },
+    include: { student: true },
+  });
+  const gradable = await getGradableWorksheet(attempt.worksheetId, { includeUnpublished: true });
+  const answersMap: StudentAnswersMap = {};
+  parseJsonArray(attempt.answersJson).forEach((item) => {
+    const a = item as { questionId?: string; value?: unknown };
+    if (a.questionId) answersMap[a.questionId] = a.value;
+  });
+  const evalResult = gradable ? evaluateWorksheetAttempt(gradable.definition, answersMap) : null;
+
+  return {
+    attempt,
+    score: attempt.score,
+    totalQuestions: attempt.totalQuestions,
+    pointsEarned: attempt.pointsEarned,
+    xpAwarded: 0,
+    previousXP: attempt.student.totalXP,
+    newXP: attempt.student.totalXP,
+    badgesEarnedCount: 0,
+    sectionScores: evalResult?.sectionScores,
+    questionResults: evalResult?.questionResults,
+    solutions: gradable ? buildSolutions(gradable.definition.sections) : {},
+  };
+}
+
+export async function submitWorksheetAttempt(params: {
+  studentId: string;
+  worksheetId: string;
+  answers: { questionId: string; value: unknown }[];
+  elapsedTime?: number;
+  submissionId?: string;
+  source?: "SCREEN" | "PAPER";
+}) {
+  const { studentId, worksheetId, answers: submittedAnswers, submissionId } = params;
+  const elapsedTime = Math.min(MAX_ELAPSED_SECONDS, Math.max(0, Math.round(Number(params.elapsedTime) || 0)));
+
+  // Idempotency: a retried or double-clicked submit returns the original result instead of a second attempt
+  if (submissionId) {
+    const existing = await prisma.worksheetAttempt.findUnique({ where: { submissionId } });
+    if (existing) return buildResultForExistingAttempt(existing.id);
+  }
+
+  const student = await prisma.student.findUnique({ where: { id: studentId } });
+  if (!student) throw new StudentNotFoundError();
+
+  const gradable = await getGradableWorksheet(worksheetId, { studentId });
+  if (!gradable) throw new WorksheetNotFoundError();
+  const { definition } = gradable;
+
+  const answersMap: StudentAnswersMap = {};
   submittedAnswers.forEach((sa) => {
     answersMap[sa.questionId] = sa.value;
   });
 
-  let jsonWs = getWorksheetDefinitionById(worksheetId);
-  if (jsonWs) {
-    jsonWs = {
-      ...jsonWs,
-      sections: jsonWs.sections.map((s) => normalizeSection(s)),
-    };
-  }
+  // Objective questions are graded locally; subjective ones by the AI rubric grader when configured
+  let evalResult = evaluateWorksheetAttempt(definition, answersMap);
+  const aiGrades = await gradeSubjectiveAnswersWithAI({
+    studentId,
+    questions: definition.sections.flatMap((s) => s.questions),
+    submittedAnswers: answersMap,
+    rubric: gradable.rubric,
+    answerKey: gradable.answerKey,
+  });
+  evalResult = applySubjectiveOverrides(definition, evalResult, aiGrades);
 
-  if (!jsonWs) {
-    const aiWs = await prisma.aIWorksheet.findUnique({
-      where: { id: worksheetId },
-    });
-    if (aiWs && aiWs.jsonDefinition) {
-      try {
-        const payload = JSON.parse(aiWs.jsonDefinition);
-        let answerKeyMap: Record<string, string> = {};
-        if (aiWs.answerKey) {
-          try { answerKeyMap = JSON.parse(aiWs.answerKey); } catch {}
-        } else if (payload.answerKey) {
-          answerKeyMap = payload.answerKey;
-        }
+  const domainStats = buildDomainStats(definition, evalResult, elapsedTime);
+  const accuracy = evalResult.totalQuestions > 0 ? (evalResult.totalScore / evalResult.totalQuestions) * 100 : 0;
 
-        if (payload.sections && Array.isArray(payload.sections)) {
-          const normalizedSections = payload.sections.map((s: Record<string, unknown>) => normalizeSection(s, answerKeyMap));
-          jsonWs = {
-            id: aiWs.id,
-            title: aiWs.title || payload.title,
-            description: aiWs.description || payload.description,
-            gradeLevel: aiWs.gradeLevel || payload.gradeLevel,
-            subject: aiWs.subject || payload.subject,
-            sections: normalizedSections,
-          } as import("@/types/worksheet.types").WorksheetDefinition;
-        }
-      } catch (e) {
-        console.error("Failed to parse AIWorksheet jsonDefinition in submitWorksheetAttempt", e);
-      }
-    }
-  }
-
-  if (jsonWs) {
-    // Grade JSON multi-section worksheet definition
-    const evalResult = evaluateWorksheetAttempt(jsonWs, answersMap);
-
-    // Build domain stats for Learning Engine
-    const domainStats: Record<string, { totalQuestions: number; correctCount: number; pointsEarned: number; timeSeconds: number }> = {};
-    const questionCount = evalResult.totalQuestions || 1;
-    const estTimePerQuestion = Math.max(5, Math.round(elapsedTime / questionCount));
-
-    jsonWs.sections.forEach((sec) => {
-      sec.questions.forEach((q) => {
-        const qRes = evalResult.questionResults[q.id];
-        const isCorrect = qRes?.isCorrect || false;
-        const points = qRes?.pointsEarned || 0;
-
-        const questionDomains = classifyQuestionDomains(sec.title, sec.subject, q.text, q.type);
-
-        questionDomains.forEach((dom) => {
-          if (!domainStats[dom]) {
-            domainStats[dom] = { totalQuestions: 0, correctCount: 0, pointsEarned: 0, timeSeconds: 0 };
-          }
-          domainStats[dom].totalQuestions += 1;
-          if (isCorrect) domainStats[dom].correctCount += 1;
-          domainStats[dom].pointsEarned += points;
-          domainStats[dom].timeSeconds += estTimePerQuestion;
-        });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      // Retakes only earn XP for improving on the best previous score, so XP can't be farmed
+      const previousBest = await tx.worksheetAttempt.aggregate({
+        where: { studentId, worksheetId },
+        _max: { pointsEarned: true },
+        _count: true,
       });
-    });
+      const bestPoints = previousBest._count > 0 ? previousBest._max.pointsEarned ?? 0 : null;
+      const xpAwarded = bestPoints === null
+        ? evalResult.totalPointsEarned
+        : Math.max(0, evalResult.totalPointsEarned - bestPoints);
 
-    // Process Learning Engine domain updates
-    await updateDomainAnalyticsForAttempt(studentId, domainStats);
-
-    return prisma.$transaction(async (tx) => {
       const attempt = await tx.worksheetAttempt.create({
         data: {
           studentId,
           worksheetId,
           score: evalResult.totalScore,
           totalQuestions: evalResult.totalQuestions,
+          pointsEarned: evalResult.totalPointsEarned,
           elapsedTime,
+          submissionId: submissionId || null,
+          source: params.source ?? "SCREEN",
           answersJson: JSON.stringify(submittedAnswers),
         },
       });
 
-      const student = await tx.student.findUnique({
+      await updateDomainAnalyticsForAttempt(tx, studentId, domainStats);
+
+      // The worksheet is finished, so its in-progress draft is no longer needed
+      await tx.worksheetDraft.deleteMany({ where: { studentId, worksheetId } });
+
+      const currentStudent = await tx.student.findUniqueOrThrow({
         where: { id: studentId },
         include: { badges: true },
       });
+      const newXP = currentStudent.totalXP + xpAwarded;
 
-      if (!student) throw new Error("Student not found");
-
-      const newXP = student.totalXP + evalResult.totalPointsEarned;
-
-      await tx.xPEvent.create({
-        data: {
-          studentId,
-          amount: evalResult.totalPointsEarned,
-          description: `Completed worksheet: ${jsonWs.title}`,
-        },
-      });
-
-      // Update skill progress
-      const skills = await tx.skill.findMany({
-        where: { gradeLevel: student.grade },
-      });
-
-      for (const skill of skills) {
-        const accuracy = evalResult.totalQuestions > 0 ? (evalResult.totalScore / evalResult.totalQuestions) * 100 : 0;
-        const progressDelta = (accuracy / 100) * 10;
-
-        const existingProgress = await tx.skillProgress.findUnique({
-          where: {
-            studentId_skillId: {
-              studentId,
-              skillId: skill.id,
-            },
+      if (xpAwarded > 0) {
+        await tx.xPEvent.create({
+          data: {
+            studentId,
+            amount: xpAwarded,
+            description: `${bestPoints === null ? "Completed" : "Improved on"} worksheet: ${definition.title}`,
           },
         });
-
-        if (existingProgress) {
-          await tx.skillProgress.update({
-            where: { id: existingProgress.id },
-            data: { proficiency: Math.min(100.0, existingProgress.proficiency + progressDelta) },
-          });
-        } else {
-          await tx.skillProgress.create({
-            data: {
-              studentId,
-              skillId: skill.id,
-              proficiency: progressDelta,
-            },
-          });
-        }
       }
+
+      // Skill progress: sections that targeted one of the child's skills update its mastery window
+      await recordSkillProgress(tx, studentId, definition, evalResult.questionResults);
 
       // Check badges
       const newBadgesToConnect: string[] = [];
-      const currentBadgeNames = student.badges.map((b) => b.name);
+      const currentBadgeNames = currentStudent.badges.map((b) => b.name);
 
-      if (evalResult.totalScore === evalResult.totalQuestions && !currentBadgeNames.includes("Perfect Score")) {
+      if (evalResult.totalQuestions > 0 && accuracy === 100 && !currentBadgeNames.includes("Perfect Score")) {
         const badge = await tx.badge.findUnique({ where: { name: "Perfect Score" } });
         if (badge) newBadgesToConnect.push(badge.id);
       }
@@ -242,7 +404,7 @@ export async function submitWorksheetAttempt(
       const thresholdBadges = await tx.badge.findMany({
         where: {
           xpThreshold: { gt: 0, lte: newXP },
-          id: { notIn: student.badges.map((b) => b.id).concat(newBadgesToConnect) },
+          id: { notIn: currentStudent.badges.map((b) => b.id).concat(newBadgesToConnect) },
         },
       });
       thresholdBadges.forEach((tb) => newBadgesToConnect.push(tb.id));
@@ -260,74 +422,43 @@ export async function submitWorksheetAttempt(
         score: evalResult.totalScore,
         totalQuestions: evalResult.totalQuestions,
         pointsEarned: evalResult.totalPointsEarned,
-        previousXP: student.totalXP,
+        xpAwarded,
+        previousXP: currentStudent.totalXP,
         newXP,
         badgesEarnedCount: newBadgesToConnect.length,
         sectionScores: evalResult.sectionScores,
         questionResults: evalResult.questionResults,
+        solutions: buildSolutions(definition.sections),
       };
     });
+  } catch (err) {
+    // A concurrent duplicate submit won the race on the unique submissionId
+    if (submissionId && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const existing = await prisma.worksheetAttempt.findUnique({ where: { submissionId } });
+      if (existing) return buildResultForExistingAttempt(existing.id);
+    }
+    throw err;
   }
+}
 
-  // Fallback DB grading
-  return prisma.$transaction(async (tx) => {
-    const worksheet = await tx.worksheet.findUnique({
-      where: { id: worksheetId },
-      include: { questions: true },
-    });
+/** Re-grades a stored attempt for the review screen. */
+export async function getAttemptReview(attempt: { worksheetId: string; answersJson: string | null }) {
+  const gradable = await getGradableWorksheet(attempt.worksheetId, { includeUnpublished: true });
+  if (!gradable) return null;
 
-    if (!worksheet) throw new Error("Worksheet not found");
-
-    let score = 0;
-    let totalPoints = 0;
-    worksheet.questions.forEach((q) => {
-      const submitted = submittedAnswers.find((sa) => sa.questionId === q.id);
-      const val = (submitted?.value || "").toString().trim();
-      const isCorrect = val.toLowerCase() === q.correctAnswer.toLowerCase();
-
-      if (isCorrect) {
-        score += 1;
-        totalPoints += q.points;
-      }
-    });
-
-    const attempt = await tx.worksheetAttempt.create({
-      data: {
-        studentId,
-        worksheetId,
-        score,
-        totalQuestions: worksheet.questions.length,
-        elapsedTime,
-      },
-    });
-
-    const student = await tx.student.findUnique({
-      where: { id: studentId },
-      include: { badges: true },
-    });
-
-    if (!student) throw new Error("Student not found");
-
-    const newXP = student.totalXP + totalPoints;
-
-    await tx.xPEvent.create({
-      data: {
-        studentId,
-        amount: totalPoints,
-        description: `Completed worksheet: ${worksheet.title}`,
-      },
-    });
-
-    return {
-      attempt,
-      score,
-      totalQuestions: worksheet.questions.length,
-      pointsEarned: totalPoints,
-      previousXP: student.totalXP,
-      newXP,
-      badgesEarnedCount: 0,
-    };
+  const answersMap: StudentAnswersMap = {};
+  parseJsonArray(attempt.answersJson).forEach((item) => {
+    const a = item as { questionId?: string; value?: unknown };
+    if (a.questionId) answersMap[a.questionId] = a.value;
   });
+
+  const evalResult = evaluateWorksheetAttempt(gradable.definition, answersMap);
+  return {
+    answers: answersMap,
+    sectionScores: evalResult.sectionScores,
+    questionResults: evalResult.questionResults,
+    solutions: buildSolutions(gradable.definition.sections),
+  };
 }
 
 export async function createWorksheet(data: {
@@ -353,7 +484,7 @@ export async function createWorksheet(data: {
         create: data.questions.map((q) => ({
           text: q.text,
           type: q.type,
-          options: JSON.stringify(q.options),
+          options: JSON.stringify(q.type === "MULTIPLE_CHOICE" ? q.options : []),
           correctAnswer: q.correctAnswer,
           points: q.points,
         })),
@@ -365,9 +496,24 @@ export async function createWorksheet(data: {
   });
 }
 
+/**
+ * Archives (soft-deletes) a worksheet: students no longer see it, but attempt history, XP and
+ * analytics stay consistent. Returns null when the worksheet doesn't exist.
+ */
 export async function deleteWorksheet(id: string) {
-  return prisma.worksheet.delete({
+  const existing = await prisma.worksheet.findUnique({ where: { id } });
+  if (!existing) return null;
+  return prisma.worksheet.update({
     where: { id },
+    data: { archived: true },
+  });
+}
+
+/** Lightweight attempt timestamps for the activity heatmap. */
+export async function getAttemptsSince(since: Date) {
+  return prisma.worksheetAttempt.findMany({
+    where: { completedAt: { gte: since } },
+    select: { completedAt: true, score: true, totalQuestions: true },
   });
 }
 

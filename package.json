@@ -10,7 +10,8 @@
     "setup": "prisma db push && prisma db seed",
     "db:backup": "tsx scripts/db-backup.ts",
     "db:restore": "tsx scripts/db-restore.ts",
-    "db:reset": "tsx scripts/db-reset.ts"
+    "db:reset": "tsx scripts/db-reset.ts",
+    "db:backfill-progress": "tsx scripts/db-backfill-progress.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

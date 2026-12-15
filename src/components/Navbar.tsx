@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme, ThemeColor } from "@/components/ThemeProvider";
@@ -29,10 +29,10 @@ interface Student {
   theme?: StudentTheme | null;
 }
 
-export function Navbar() {
+export function Navbar({ systemName }: { systemName: string }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { isDark, toggleDark, themeColor, setThemeColor } = useTheme();
+  const { isDark, toggleDark, setDark, themeColor, setThemeColor } = useTheme();
   const [activeStudent, setActiveStudent] = useState<Student | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
   const [showColorDropdown, setShowColorDropdown] = useState(false);
@@ -58,29 +58,40 @@ export function Navbar() {
     fetchStudents();
   }, [pathname]);
 
+  // Apply the student's saved theme only when switching student, not on every XP refresh
+  const themedStudentIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (studentIdFromPath) {
-      const fetchActiveStudent = async () => {
-        try {
-          const res = await fetch(`/api/students/${studentIdFromPath}`);
-          if (res.ok) {
-            const data = await res.json();
-            setActiveStudent(data);
-            
-            // Sync theme color with student preference
-            if (data.theme?.primaryColor) {
-              setThemeColor(data.theme.primaryColor as ThemeColor);
-            }
-          }
-        } catch (err) {
-          console.error("Failed to load active student:", err);
-        }
-      };
-      fetchActiveStudent();
-    } else {
+    if (!studentIdFromPath) {
       setActiveStudent(null);
+      return;
     }
-  }, [studentIdFromPath, setThemeColor]);
+
+    const fetchActiveStudent = async () => {
+      try {
+        const res = await fetch(`/api/students/${studentIdFromPath}`);
+        if (res.ok) {
+          const data = await res.json();
+          setActiveStudent(data);
+
+          // Sync theme with student preference
+          if (themedStudentIdRef.current !== data.id) {
+            if (data.theme?.primaryColor) setThemeColor(data.theme.primaryColor as ThemeColor);
+            if (typeof data.theme?.isDark === "boolean") setDark(data.theme.isDark);
+            themedStudentIdRef.current = data.id;
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load active student:", err);
+      }
+    };
+    fetchActiveStudent();
+
+    // Refresh XP/level after a worksheet is submitted without needing a full reload
+    window.addEventListener("student-progress-updated", fetchActiveStudent);
+    return () => window.removeEventListener("student-progress-updated", fetchActiveStudent);
+    // pathname: refetch on every navigation so XP is current after finishing a worksheet
+  }, [studentIdFromPath, pathname, setThemeColor, setDark]);
 
   // Level & XP math
   const XP_PER_LEVEL = 100;
@@ -139,15 +150,16 @@ export function Navbar() {
   };
 
   return (
-    <nav className="sticky top-0 z-50 w-full border-b border-border/80 bg-background/95 backdrop-blur-md transition-all">
+    <nav className="print:hidden sticky top-0 z-50 w-full border-b border-border/80 bg-background/95 backdrop-blur-md transition-all">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
           {/* Left: Brand & Links */}
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2 font-title text-xl font-bold tracking-tight text-primary">
               <Compass className="h-6 w-6 animate-pulse-slow" />
-              <span className="hidden sm:inline">Dad&apos;s Summer Academy</span>
-              <span className="sm:hidden">Summer Academy</span>
+              <span className="hidden sm:inline">{systemName}</span>
+              {/* Phones: drop a leading possessive ("Dad's Winter Academy" -> "Winter Academy") to save space */}
+              <span className="sm:hidden">{systemName.replace(/^.*?['’]s\s+/i, "")}</span>
             </Link>
             
             <div className="hidden md:flex items-center gap-4">

@@ -100,250 +100,222 @@ export interface ParsedValue {
   timeInMinutes?: number;
 }
 
+const NUM = String.raw`-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|-?\.\d+`;
+
+function toNumber(raw: string): number {
+  return parseFloat(raw.replace(/,/g, ""));
+}
+
+/**
+ * Parses a student's or answer key's numeric value. Supports plain numbers, thousands separators,
+ * fractions ("3/4", "1 3/4"), currency/percent, units ("50 km", "83 apples") and times ("3:30", "3 hr 30 min").
+ * Returns null for anything ambiguous rather than guessing (e.g. "3 or 4").
+ */
 export function parseNumericOrTimeValue(raw: unknown): ParsedValue | null {
   if (raw === undefined || raw === null || raw === "") return null;
-  const str = String(raw).trim().toLowerCase();
+  if (typeof raw === "number") return Number.isFinite(raw) ? { numericValue: raw } : null;
+
+  let str = String(raw).trim().toLowerCase().replace(/\s+/g, " ");
   if (!str) return null;
 
-  // 1. Check plain number (e.g. "3.5", "210", "-5")
-  if (/^-?\d+(?:\.\d+)?$/.test(str)) {
-    const num = parseFloat(str);
-    return { numericValue: num };
+  // Strip leading currency symbols and trailing full stop
+  str = str.replace(/^[$€£]\s*/, "").replace(/\.$/, "");
+
+  // 1. Plain number, optionally with thousands separators / percent / currency suffix
+  const plain = str.match(new RegExp(`^(${NUM})\\s*(%|euros?|dollars?|pounds?)?$`));
+  if (plain) return { numericValue: toNumber(plain[1]) };
+
+  // 2. Fractions and mixed numbers: "3/4", "1 3/4"
+  const frac = str.match(/^(-?\d+ )?(-?\d+)\s*\/\s*(\d+)$/);
+  if (frac) {
+    const whole = frac[1] ? parseInt(frac[1], 10) : 0;
+    const num = parseInt(frac[2], 10);
+    const den = parseInt(frac[3], 10);
+    if (den === 0) return null;
+    const value = whole < 0 ? whole - num / den : whole + num / den;
+    return { numericValue: value };
   }
 
-  // 2. Check colon format H:MM or H:MM:SS (e.g. "3:30", "03:30")
-  const colonMatch = str.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  // 3. Clock format H:MM or H:MM:SS
+  const colonMatch = str.match(/^(\d+):(\d{2})(?::(\d{2}))?$/);
   if (colonMatch) {
     const hrs = parseInt(colonMatch[1], 10);
     const mins = parseInt(colonMatch[2], 10);
     const secs = colonMatch[3] ? parseInt(colonMatch[3], 10) : 0;
-    const hours = hrs + mins / 60 + secs / 3600;
     const minutes = hrs * 60 + mins + secs / 60;
-    return {
-      numericValue: hours,
-      timeInHours: hours,
-      timeInMinutes: minutes,
-    };
+    return { numericValue: minutes / 60, timeInHours: minutes / 60, timeInMinutes: minutes };
   }
 
-  // 3. Check text format with hours and/or minutes (e.g. "3 hr 30 min", "3 hours 30 mins", "3h 30m", "3 hrs 30 minutes")
-  const hrMinRegex = /^(?:(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h))\s*(?:(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m))?$/i;
-  const minOnlyRegex = /^(?:(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h))?\s*(?:(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m))$/i;
-  const match = (str.includes("h") || str.includes("m")) ? (str.match(hrMinRegex) || str.match(minOnlyRegex)) : null;
-
-  if (match && (match[1] !== undefined || match[2] !== undefined)) {
-    const hrs = match[1] ? parseFloat(match[1]) : 0;
-    const mins = match[2] ? parseFloat(match[2]) : 0;
-    if (!isNaN(hrs) && !isNaN(mins) && (hrs > 0 || mins > 0)) {
-      const hours = hrs + mins / 60;
-      const minutes = hrs * 60 + mins;
-      return {
-        numericValue: hours,
-        timeInHours: hours,
-        timeInMinutes: minutes,
-      };
-    }
+  // 4. Durations: "3 hr 30 min", "3h 30m", "3 hours", "45 mins".
+  //    A bare "m" only counts as minutes after an hour component ("50 m" is metres).
+  const duration =
+    str.match(/^(\d+(?:\.\d+)?) ?(?:hours?|hrs?|h)(?: (?:and )?(\d+(?:\.\d+)?) ?(?:minutes?|mins?|m))?$/) ||
+    str.match(/^()(\d+(?:\.\d+)?) ?(?:minutes?|mins?)$/);
+  if (duration) {
+    const hrs = duration[1] ? parseFloat(duration[1]) : 0;
+    const mins = duration[2] ? parseFloat(duration[2]) : 0;
+    const minutes = hrs * 60 + mins;
+    return { numericValue: minutes / 60, timeInHours: minutes / 60, timeInMinutes: minutes };
   }
 
-  // 4. Single unit match (e.g. "3.5 hours", "210 mins", "50 km", "$15")
-  const singleUnitMatch = str.match(/^(-?\d+(?:\.\d+)?)\s*([a-z%$]+)?$/i);
-  if (singleUnitMatch) {
-    const num = parseFloat(singleUnitMatch[1]);
-    const unit = (singleUnitMatch[2] || "").toLowerCase();
-    if (!isNaN(num)) {
-      if (unit.startsWith("min")) {
-        return { numericValue: num, timeInHours: num / 60, timeInMinutes: num };
-      }
-      if (unit.startsWith("hr") || unit === "h" || unit.startsWith("hour")) {
-        return { numericValue: num, timeInHours: num, timeInMinutes: num * 60 };
-      }
-      return { numericValue: num };
-    }
-  }
-
-  // 5. Fallback first float match
-  const firstNumMatch = str.match(/-?\d+(?:\.\d+)?/);
-  if (firstNumMatch) {
-    const num = parseFloat(firstNumMatch[0]);
-    if (!isNaN(num)) {
-      return { numericValue: num };
-    }
-  }
+  // 5. Number followed by a unit word or words: "50 km", "83 apples", "12 cm squared"
+  const withUnit = str.match(new RegExp(`^(${NUM}) ?([a-z]+(?: [a-z]+)*)$`));
+  if (withUnit) return { numericValue: toNumber(withUnit[1]) };
 
   return null;
+}
+
+const DEFAULT_NUMERIC_TOLERANCE = 1e-6;
+const TIME_TOLERANCE_MINUTES = 0.5;
+
+/** Compares two parsed values, converting between durations and plain numbers where one side is a time. */
+function parsedValuesMatch(ans: ParsedValue, target: ParsedValue, tolerance: number): boolean {
+  const ansIsTime = ans.timeInMinutes !== undefined;
+  const targetIsTime = target.timeInMinutes !== undefined;
+
+  if (ansIsTime && targetIsTime) {
+    return Math.abs(ans.timeInMinutes! - target.timeInMinutes!) <= TIME_TOLERANCE_MINUTES;
+  }
+  if (ansIsTime) {
+    // Target "210" (minutes) or "3.5" (hours) vs student "3 hr 30 min"
+    return (
+      Math.abs(ans.timeInMinutes! - target.numericValue) <= TIME_TOLERANCE_MINUTES ||
+      Math.abs(ans.timeInHours! - target.numericValue) <= Math.max(tolerance, 0.01)
+    );
+  }
+  if (targetIsTime) {
+    return (
+      Math.abs(ans.numericValue - target.timeInMinutes!) <= TIME_TOLERANCE_MINUTES ||
+      Math.abs(ans.numericValue - target.timeInHours!) <= Math.max(tolerance, 0.01)
+    );
+  }
+  return Math.abs(ans.numericValue - target.numericValue) <= tolerance;
+}
+
+function normalizeText(val: unknown): string {
+  return String(val ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"');
+}
+
+/** Removes an "A) ", "b. ", "C: " style option prefix. */
+function stripOptionLetter(val: string): string {
+  return val.replace(/^[a-d][).:]\s+/, "");
+}
+
+function hasValue(val: unknown): boolean {
+  return val !== undefined && val !== null && val !== "";
+}
+
+function wordCount(text: string): number {
+  return text.split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).length;
 }
 
 /**
  * Evaluate single question answer correctness.
  */
 export function isQuestionAnswerCorrect(q: QuestionDefinition, answer: unknown): boolean {
-  if (answer === undefined || answer === null || answer === "") return false;
+  if (!hasValue(answer)) return false;
+  const qAny = q as unknown as Record<string, unknown>;
+  const blanks = (qAny.blanks as Array<Record<string, unknown>>) || [];
 
   switch (q.type) {
     case "MULTIPLE_CHOICE": {
-      const val = typeof answer === "string" ? answer.trim().toLowerCase() : "";
-      const qAny = q as unknown as Record<string, unknown>;
-      const blanks = (qAny.blanks as Array<Record<string, unknown>>) || [];
-      const rawTarget = String(q.correctAnswer || (blanks && blanks[0]?.correctAnswer) || "").trim().toLowerCase();
-      if (!val || !rawTarget) return false;
+      if (typeof answer !== "string") return false;
+      const rawTarget = hasValue(q.correctAnswer) ? q.correctAnswer : blanks[0]?.correctAnswer;
+      if (!hasValue(rawTarget)) return false;
 
-      // 1. Direct match
-      if (val === rawTarget) return true;
+      const val = stripOptionLetter(normalizeText(answer));
+      const target = normalizeText(rawTarget);
+      if (!val) return false;
 
-      // 2. Option letter prefix match (e.g. target is "b", student selected "b) definitely" or vice-versa)
-      const valLetter = val.replace(/[\s\)\.:].*/, "").trim();
-      const targetLetter = rawTarget.replace(/[\s\)\.:].*/, "").trim();
+      if (val === stripOptionLetter(target)) return true;
 
-      if (valLetter === targetLetter && valLetter.length === 1 && /^[a-d]$/.test(valLetter)) {
-        return true;
+      // Answer key given as an option letter ("B" / "b)") – resolve it to the option text
+      const letter = target.match(/^([a-d])(?:[).:])?$/);
+      const options = Array.isArray(q.options) ? q.options : [];
+      if (letter && options.length > 0) {
+        const option = options["abcd".indexOf(letter[1])];
+        if (option !== undefined && stripOptionLetter(normalizeText(option)) === val) return true;
       }
-
-      // 3. Choice text inclusion (e.g. option is "B) Definitely" and target is "definitely")
-      if (val.includes(rawTarget) || rawTarget.includes(val)) return true;
 
       return false;
     }
 
     case "FILL_IN_BLANK": {
       if (typeof answer !== "object" || answer === null) return false;
-      const ansObj = answer as Record<string, string>;
-      const blanks = q.blanks || [];
-      if (blanks.length === 0) return false;
+      const ansObj = answer as Record<string, unknown>;
+      const qBlanks = q.blanks || [];
+      if (qBlanks.length === 0) return false;
 
-      for (const blank of blanks) {
-        const val = (ansObj[blank.id] || "").trim().toLowerCase();
-        const validOptions = [blank.correctAnswer || "", ...(blank.acceptableAnswers || [])]
-          .map((s) => String(s || "").trim().toLowerCase())
-          .filter(Boolean);
+      return qBlanks.every((blank) => {
+        const val = normalizeText(ansObj[blank.id]);
+        if (!val) return false;
 
-        if (validOptions.includes(val)) continue;
+        const validOptions = [blank.correctAnswer, ...(blank.acceptableAnswers || [])]
+          .filter(hasValue)
+          .map((opt) => normalizeText(opt));
+        if (validOptions.includes(val)) return true;
 
-        // Try time / numeric equivalence matching
         const studentParsed = parseNumericOrTimeValue(val);
-        if (studentParsed) {
-          let foundTimeMatch = false;
-          for (const opt of validOptions) {
-            const optParsed = parseNumericOrTimeValue(opt);
-            if (optParsed) {
-              if (studentParsed.timeInHours !== undefined && optParsed.timeInHours !== undefined && Math.abs(studentParsed.timeInHours - optParsed.timeInHours) <= 0.05) {
-                foundTimeMatch = true;
-                break;
-              }
-              if (studentParsed.timeInHours !== undefined && Math.abs(studentParsed.timeInHours - optParsed.numericValue) <= 0.05) {
-                foundTimeMatch = true;
-                break;
-              }
-              if (optParsed.timeInHours !== undefined && Math.abs(studentParsed.numericValue - optParsed.timeInHours) <= 0.05) {
-                foundTimeMatch = true;
-                break;
-              }
-              if (Math.abs(studentParsed.numericValue - optParsed.numericValue) <= 0.05) {
-                foundTimeMatch = true;
-                break;
-              }
-            }
-          }
-          if (foundTimeMatch) continue;
-        }
-
-        return false;
-      }
-      return true;
+        if (!studentParsed) return false;
+        return validOptions.some((opt) => {
+          const optParsed = parseNumericOrTimeValue(opt);
+          return optParsed !== null && parsedValuesMatch(studentParsed, optParsed, DEFAULT_NUMERIC_TOLERANCE);
+        });
+      });
     }
 
     case "PARAGRAPH_ANSWER": {
+      // Local fallback only; subjective answers are graded by the AI grader when configured
       const text = typeof answer === "string" ? answer.trim() : "";
-      if (!text) return false;
-      if (q.minWords) {
-        const wordCount = text.split(/\s+/).filter(Boolean).length;
-        return wordCount >= q.minWords;
-      }
-      return text.length >= 5;
+      return wordCount(text) >= (q.minWords || 5);
     }
 
     case "MATCHING": {
       if (typeof answer !== "object" || answer === null) return false;
-      const ansObj = answer as Record<string, string>;
+      const ansObj = answer as Record<string, unknown>;
       const pairs = q.pairs || [];
       if (pairs.length === 0) return false;
-
-      for (const pair of pairs) {
-        const selectedRight = (ansObj[pair.id] || "").trim().toLowerCase();
-        const expectedRight = String(pair.right || "").trim().toLowerCase();
-        if (selectedRight !== expectedRight) {
-          return false;
-        }
-      }
-      return true;
+      return pairs.every((pair) => {
+        const selected = normalizeText(ansObj[pair.id]);
+        return selected !== "" && selected === normalizeText(pair.right);
+      });
     }
 
     case "ORDERING": {
       if (!Array.isArray(answer)) return false;
       const correctOrder = q.correctOrder || [];
-      if (answer.length === 0 || answer.length !== correctOrder.length) return false;
-      return answer.every((val, idx) => String(val || "").trim().toLowerCase() === String(correctOrder[idx] || "").trim().toLowerCase());
+      if (correctOrder.length === 0 || answer.length !== correctOrder.length) return false;
+      return answer.every((val, idx) => normalizeText(val) === normalizeText(correctOrder[idx]));
     }
 
     case "NUMBER_INPUT": {
-      const qAny = q as unknown as Record<string, unknown>;
-      const blanks = (qAny.blanks as Array<Record<string, unknown>>) || [];
-      const rawTarget = String(q.correctAnswer || (blanks && blanks[0]?.correctAnswer) || "").trim();
-      const rawAns = String(answer || "").trim();
+      const rawTarget = hasValue(q.correctAnswer) ? q.correctAnswer : blanks[0]?.correctAnswer;
+      if (!hasValue(rawTarget)) return false;
+      if (typeof answer !== "string" && typeof answer !== "number") return false;
 
-      if (!rawAns || !rawTarget) return false;
-
-      // 1. Direct text match after whitespace/case normalization
-      const normAns = rawAns.toLowerCase().replace(/\s+/g, " ");
-      const normTarget = rawTarget.toLowerCase().replace(/\s+/g, " ");
+      const normAns = normalizeText(answer);
+      const normTarget = normalizeText(rawTarget);
+      if (!normAns) return false;
       if (normAns === normTarget) return true;
 
-      // 2. Smart numeric & time parsing comparison
-      const parsedAns = parseNumericOrTimeValue(rawAns);
+      const parsedAns = parseNumericOrTimeValue(normAns);
       const parsedTarget = parseNumericOrTimeValue(rawTarget);
+      if (!parsedAns || !parsedTarget) return false;
 
-      if (parsedAns && parsedTarget) {
-        const tol = q.tolerance || 0.05;
-
-        // Both specified time in hours (e.g. 3.5 hrs vs 3 hr 30 min)
-        if (parsedAns.timeInHours !== undefined && parsedTarget.timeInHours !== undefined) {
-          if (Math.abs(parsedAns.timeInHours - parsedTarget.timeInHours) <= tol) return true;
-        }
-
-        // Both specified time in minutes (e.g. 210 mins vs 3 hr 30 min)
-        if (parsedAns.timeInMinutes !== undefined && parsedTarget.timeInMinutes !== undefined) {
-          if (Math.abs(parsedAns.timeInMinutes - parsedTarget.timeInMinutes) <= 0.1) return true;
-        }
-
-        // Target is "210" (minutes) and student typed "3 hr 30 min" (timeInMinutes = 210)
-        if (parsedAns.timeInMinutes !== undefined && Math.abs(parsedAns.timeInMinutes - parsedTarget.numericValue) <= 0.1) {
-          return true;
-        }
-
-        // Target is "3.5" (hours) and student typed "3 hr 30 min" (timeInHours = 3.5)
-        if (parsedAns.timeInHours !== undefined && Math.abs(parsedAns.timeInHours - parsedTarget.numericValue) <= tol) {
-          return true;
-        }
-
-        // Target is "3.5 hours" (timeInHours = 3.5) and student typed "3.5" (numericValue = 3.5)
-        if (parsedTarget.timeInHours !== undefined && Math.abs(parsedAns.numericValue - parsedTarget.timeInHours) <= tol) {
-          return true;
-        }
-
-        // Direct numeric values comparison
-        if (Math.abs(parsedAns.numericValue - parsedTarget.numericValue) <= tol) {
-          return true;
-        }
-      }
-
-      return false;
+      const tolerance = typeof q.tolerance === "number" && q.tolerance >= 0 ? q.tolerance : DEFAULT_NUMERIC_TOLERANCE;
+      return parsedValuesMatch(parsedAns, parsedTarget, tolerance);
     }
 
     case "LONG_TEXT": {
+      // Local fallback only; subjective answers are graded by the AI grader when configured
       const text = typeof answer === "string" ? answer.trim() : "";
-      if (!text) return false;
-      const wordCount = text.split(/\s+/).filter(Boolean).length;
-      const minW = q.minWords || 15;
-      return wordCount >= minW;
+      return wordCount(text) >= (q.minWords || 15);
     }
 
     default:

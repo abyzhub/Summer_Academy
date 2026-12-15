@@ -52,18 +52,21 @@
           "id": "q_gram_1",
           "sectionId": "sec_grammar",
           "type": "FILL_IN_BLANK",
-          "text": "Complete the sentence with the correct verb form and adverb:",
+          "text": "Complete the sentence with the correct past-tense verb and noun:",
           "template": "Yesterday, the scientists [blank1] carefully through the data before making their [blank2].",
           "blanks": [
             {
               "id": "blank1",
               "correctAnswer": "searched",
-              "acceptableAnswers": ["searched", "looked", "examined"]
+              "acceptableAnswers": ["searched", "looked", "examined"],
+              "baseVerb": "search",
+              "hint": "past tense of 'search'"
             },
             {
               "id": "blank2",
               "correctAnswer": "discovery",
-              "acceptableAnswers": ["discovery", "decision", "conclusion"]
+              "acceptableAnswers": ["discovery", "decision", "conclusion"],
+              "hint": "noun form of 'discover'"
             }
           ],
           "points": 15,
@@ -136,13 +139,14 @@
           "id": "q_spell_2",
           "sectionId": "sec_spelling",
           "type": "FILL_IN_BLANK",
-          "text": "Fill in the missing letters to spell the word for 'necessary':",
+          "text": "Spell the word that means 'necessary' to complete the sentence:",
           "template": "Water is an [blank1] requirement for human survival.",
           "blanks": [
             {
               "id": "blank1",
               "correctAnswer": "essential",
-              "acceptableAnswers": ["essential", "indispensable"]
+              "acceptableAnswers": ["essential"],
+              "hint": "means 'necessary'; starts with 'ess'"
             }
           ],
           "points": 10
@@ -227,11 +231,11 @@
           "id": "q_star_1",
           "sectionId": "sec_challenge_star",
           "type": "NUMBER_INPUT",
-          "text": "I am a three-digit number. My tens digit is 5 more than my units digit, and my hundreds digit is 8 less than my tens digit. If my units digit is 3, what number am I?",
-          "correctAnswer": 0,
+          "text": "I am a three-digit number. My tens digit is 5 more than my units digit, and my hundreds digit is 6 less than my tens digit. If my units digit is 3, what number am I?",
+          "correctAnswer": 283,
           "points": 25,
-          "explanation": "Units = 3. Tens = 3 + 5 = 8. Hundreds = 8 - 8 = 0. The number is 083 (or 83).",
-          "supportHint": "Units is 3 -> Tens = 3 + 5 -> Hundreds = Tens - 8."
+          "explanation": "Units = 3. Tens = 3 + 5 = 8. Hundreds = 8 - 6 = 2. The number is 283.",
+          "supportHint": "Units is 3 -> Tens = 3 + 5 -> Hundreds = Tens - 6."
         }
       ]
     },

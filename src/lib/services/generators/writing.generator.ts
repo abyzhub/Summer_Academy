@@ -30,6 +30,7 @@ export async function generateWritingSection(
     userPrompt,
     jsonFormat: true,
     sectionId: sec.id,
+    mockSection: sec,
     targetDifficulty: sec.difficulty,
     curriculumTarget: sec.skills[0] || "Creative Writing",
   });

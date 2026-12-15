@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { getStudentDomainAnalytics } from "@/repositories/analytics.repository";
+import { getSkillsForPlanner, StudentSkillView } from "@/repositories/student-skill.repository";
 import { LessonPlan, LessonPlanSection } from "@/types/pipeline.types";
-import { getNextSkillToTeach } from "@/lib/curriculum/CurriculumMap";
+import { QuestionType } from "@/types/worksheet.types";
+import { SUBJECTS, Subject, gradeNumber } from "@/lib/curriculum/frameworks";
 import { getExpandedStudentProfile } from "./student-profile.service";
 
 const THEMES = [
@@ -20,126 +22,121 @@ const GRADE_CONSTRAINTS: Record<string, string[]> = {
   "5th Class": ["Passive voice", "Subjunctive mood", "Calculus", "Organic chemistry"],
 };
 
+const MAX_SECTIONS = 6;
+const MAX_FOCUS_SECTIONS = 3;
+
+// Section difficulty follows the subject's current level, so level-ups (and parent overrides)
+// shown in the Learning Engine actually change the next worksheet
+const LEVEL_OFFSET: Record<string, number> = { Beginner: -2, Intermediate: 0, Advanced: 1, Challenge: 2 };
+
+interface SubjectSectionSpec {
+  questionTypes: QuestionType[];
+  questionCount: number;
+  estimatedMinutes: number;
+  requiresPassage?: boolean;
+  isSuperChallenge?: boolean;
+}
+
+/** How each subject's section is shaped (question types, length), pitched by grade. */
+function sectionSpecFor(subject: Subject, grade: number): SubjectSectionSpec {
+  const young = grade <= 2;
+  switch (subject) {
+    case "Grammar":
+      return { questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"], questionCount: 2, estimatedMinutes: 8 };
+    case "Vocabulary":
+      return { questionTypes: ["MATCHING"], questionCount: 2, estimatedMinutes: 7 };
+    case "Maths":
+      return { questionTypes: ["NUMBER_INPUT", "MULTIPLE_CHOICE"], questionCount: young ? 3 : 2, estimatedMinutes: 10 };
+    case "Reading":
+      return {
+        questionTypes: young ? ["MULTIPLE_CHOICE", "PARAGRAPH_ANSWER"] : ["PARAGRAPH_ANSWER", "MULTIPLE_CHOICE"],
+        questionCount: 2,
+        estimatedMinutes: 10,
+        requiresPassage: true,
+      };
+    case "Spelling":
+      return { questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"], questionCount: 2, estimatedMinutes: 5 };
+    case "Geography":
+      return { questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"], questionCount: 2, estimatedMinutes: 5 };
+    case "Writing":
+      return { questionTypes: [young ? "PARAGRAPH_ANSWER" : "LONG_TEXT"], questionCount: 1, estimatedMinutes: 8, isSuperChallenge: true };
+  }
+}
+
 /**
- * Pure TypeScript Deterministic Lesson Planner.
- * Queries CurriculumMap.ts to decide what skills to teach next based on completed concepts and domain analytics (NO AI).
+ * Deterministic lesson planner (no AI).
+ * Builds sections from the child's own skill list: parent "focus" skills first, then the next skill
+ * in each subject (rotating subjects between worksheets when there are more than fit).
  */
 export async function generateDeterministicLessonPlan(studentId: string): Promise<LessonPlan> {
   const profile = await getExpandedStudentProfile(studentId);
-  const domainAnalytics = await getStudentDomainAnalytics(studentId);
-  const gradeKey = profile.grade in GRADE_CONSTRAINTS ? profile.grade : "5th Class";
+  const [domainAnalytics, { focus, nextBySubject }, previousPlans] = await Promise.all([
+    getStudentDomainAnalytics(studentId),
+    getSkillsForPlanner(studentId),
+    prisma.lessonPlan.count({ where: { studentId } }),
+  ]);
+  const grade = gradeNumber(profile.grade);
+  const constraints = GRADE_CONSTRAINTS[profile.grade] || GRADE_CONSTRAINTS["5th Class"];
 
   // Pick deterministic theme based on student ID char codes + total XP
   const themeIdx = (studentId.charCodeAt(studentId.length - 1) + profile.totalXP) % THEMES.length;
   const theme = THEMES[themeIdx];
 
-  // Build domain accuracy lookup
-  const domainAccMap: Record<string, number> = {};
+  const levelBySubject: Record<string, string> = {};
   domainAnalytics.forEach((d) => {
-    domainAccMap[d.domain.toLowerCase()] = d.averageAccuracy;
+    levelBySubject[d.domain] = d.difficulty;
   });
 
-  const getDifficulty = (domainName: string, base: number): number => {
-    const acc = domainAccMap[domainName.toLowerCase()];
-    if (acc === undefined) return base;
-    if (acc < 50) return Math.max(3, base - 2); // Weak domain -> support
-    if (acc > 85) return Math.min(10, base + 2); // Strong domain -> challenge
-    return base;
-  };
+  // 1. Focus skills, then 2. the next skill of each remaining subject, rotated so every subject gets turns
+  type Pick = StudentSkillView & { prerequisiteNames: string[] };
+  const picks: Pick[] = focus.slice(0, MAX_FOCUS_SECTIONS);
+  const covered = new Set(picks.map((p) => p.subject));
+  const offset = previousPlans % SUBJECTS.length;
+  const rotated = [...SUBJECTS.slice(offset), ...SUBJECTS.slice(0, offset)];
+  for (const subject of rotated) {
+    if (picks.length >= MAX_SECTIONS) break;
+    const next = nextBySubject.get(subject);
+    if (next && !covered.has(subject)) {
+      picks.push(next);
+      covered.add(subject);
+    }
+  }
 
-  const constraints = GRADE_CONSTRAINTS[gradeKey] || GRADE_CONSTRAINTS["5th Class"];
+  if (picks.length === 0) {
+    throw new Error(`${profile.name} has no active skills to practise. Add or resume skills in the parent dashboard.`);
+  }
 
-  // Query CurriculumMap.ts for next skills to teach per domain
-  const nextGrammarSkill = getNextSkillToTeach("Grammar", profile.completedConcepts, profile.grade);
-  const nextVocabSkill = getNextSkillToTeach("Vocabulary", profile.completedConcepts, profile.grade);
-  const nextMathSkill = getNextSkillToTeach("Maths", profile.completedConcepts, profile.grade);
-  const nextReadingSkill = getNextSkillToTeach("Reading", profile.completedConcepts, profile.grade);
-  const nextWritingSkill = getNextSkillToTeach("Writing", profile.completedConcepts, profile.grade);
-  const nextGeoSkill = getNextSkillToTeach("Geography", profile.completedConcepts, profile.grade);
+  // Keep a natural subject order on the page, with the writing challenge last
+  picks.sort((a, b) => {
+    const order = (p: Pick) => (p.subject === "Writing" ? 99 : SUBJECTS.indexOf(p.subject as Subject));
+    return order(a) - order(b) || Number(b.focus) - Number(a.focus);
+  });
 
-  const sections: LessonPlanSection[] = [
-    {
-      id: "sec_1",
-      title: `1. Grammar: ${nextGrammarSkill.name}`,
-      subject: "Grammar",
-      difficulty: getDifficulty("grammar", nextGrammarSkill.difficulty),
-      estimatedMinutes: 8,
-      skills: [nextGrammarSkill.name, ...nextGrammarSkill.prerequisites],
-      questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"],
-      questionCount: 2,
-      constraints,
-      teachingNotes: [nextGrammarSkill.description],
-      knowledgeGoals: [`Master ${nextGrammarSkill.name} with accuracy >= ${nextGrammarSkill.estimatedMasteryThreshold}%`],
-    },
-    {
-      id: "sec_2",
-      title: `2. Vocabulary: ${nextVocabSkill.name}`,
-      subject: "Vocabulary",
-      difficulty: getDifficulty("vocabulary", nextVocabSkill.difficulty),
-      estimatedMinutes: 7,
-      skills: [nextVocabSkill.name, "Context Clues", "Word-Definition Association"],
-      questionTypes: ["MATCHING"],
-      questionCount: 1, // 1 MATCHING question with 4-5 term pairs
-      constraints,
-      teachingNotes: [nextVocabSkill.description],
-      knowledgeGoals: [`Match definitions for ${nextVocabSkill.name}`],
-    },
-    {
-      id: "sec_3",
-      title: `3. Maths: ${nextMathSkill.name}`,
-      subject: "Maths",
-      difficulty: getDifficulty("maths", nextMathSkill.difficulty),
-      estimatedMinutes: 10,
-      skills: [nextMathSkill.name, "Real-world word problems", "Logical reasoning"],
-      questionTypes: ["NUMBER_INPUT", "MULTIPLE_CHOICE"],
-      questionCount: 2,
-      constraints: [...constraints, "Complex algebra"],
-      teachingNotes: [nextMathSkill.description],
-      knowledgeGoals: [`Solve multi-step problems involving ${nextMathSkill.name}`],
-    },
-    {
-      id: "sec_4",
-      title: `4. Reading: ${nextReadingSkill.name}`,
-      subject: "Reading",
-      difficulty: getDifficulty("reading", nextReadingSkill.difficulty),
-      estimatedMinutes: 10,
-      skills: [nextReadingSkill.name, "Textual inference", "Main idea identification"],
-      questionTypes: ["PARAGRAPH_ANSWER", "MULTIPLE_CHOICE"],
-      questionCount: 2,
-      constraints,
-      teachingNotes: [nextReadingSkill.description],
-      knowledgeGoals: [`Apply ${nextReadingSkill.name} to non-fiction reading passage`],
-      requiresPassage: true,
-    },
-    {
-      id: "sec_5",
-      title: `5. Physical Geography: ${nextGeoSkill.name}`,
-      subject: "Geography",
-      difficulty: getDifficulty("geography", nextGeoSkill.difficulty),
-      estimatedMinutes: 5,
-      skills: [nextGeoSkill.name, "Physical Earth Systems"],
-      questionTypes: ["FILL_IN_BLANK", "MULTIPLE_CHOICE"],
-      questionCount: 2,
-      constraints,
-      teachingNotes: [nextGeoSkill.description],
-      knowledgeGoals: [`Identify key features of ${nextGeoSkill.name}`],
-      isChallenge: true,
-    },
-    {
-      id: "sec_6",
-      title: `6. Super Challenge & Writing: ${nextWritingSkill.name}`,
-      subject: "Creative Writing",
-      difficulty: getDifficulty("creative writing", 9),
-      estimatedMinutes: 8,
-      skills: [nextWritingSkill.name, "Descriptive Writing", "Vocabulary Application"],
-      questionTypes: ["LONG_TEXT"],
-      questionCount: 1,
-      constraints,
-      teachingNotes: [nextWritingSkill.description],
-      knowledgeGoals: [`Synthesize learned skills into creative written expression for ${nextWritingSkill.name}`],
-      isSuperChallenge: true,
-    },
-  ];
+  const sections: LessonPlanSection[] = picks.map((skill, idx) => {
+    const subject = skill.subject as Subject;
+    const spec = sectionSpecFor(subject, grade);
+    const level = levelBySubject[subject];
+    const difficulty = Math.min(10, Math.max(1, skill.difficulty + (level ? LEVEL_OFFSET[level] ?? 0 : 0)));
+
+    return {
+      id: `sec_${idx + 1}`,
+      // "N. Subject: Skill name" — progress crediting also relies on this format
+      title: `${idx + 1}. ${subject}: ${skill.name}`,
+      subject,
+      difficulty,
+      estimatedMinutes: spec.estimatedMinutes,
+      skills: [skill.name, ...skill.prerequisiteNames],
+      questionTypes: spec.questionTypes,
+      // Focus skills get an extra question so they are practised more
+      questionCount: spec.questionCount + (skill.focus && spec.questionCount > 1 ? 1 : 0),
+      constraints: subject === "Maths" ? [...constraints, "Complex algebra"] : constraints,
+      teachingNotes: [skill.description || skill.name],
+      knowledgeGoals: [`Master "${skill.name}" with at least ${skill.masteryThreshold}% accuracy`],
+      requiresPassage: spec.requiresPassage,
+      isSuperChallenge: spec.isSuperChallenge,
+      curriculumSkillId: skill.skillId,
+    };
+  });
 
   const totalMins = sections.reduce((acc, s) => acc + s.estimatedMinutes, 0);
   const overallDifficulty = Math.round(sections.reduce((acc, s) => acc + s.difficulty, 0) / sections.length);
@@ -159,8 +156,8 @@ export async function generateDeterministicLessonPlan(studentId: string): Promis
   const createdDbPlan = await prisma.lessonPlan.create({
     data: {
       studentId: profile.id,
-      title: `${theme}: ${profile.grade} Curriculum Map Plan`,
-      description: `Deterministic ${totalMins} min lesson plan derived from CurriculumMap.ts.`,
+      title: `${theme}: ${profile.grade} Skill Plan`,
+      description: `Deterministic ${totalMins} min lesson plan built from ${profile.name}'s skill list.`,
       startDate: new Date(),
       endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       status: "ASSIGNED",

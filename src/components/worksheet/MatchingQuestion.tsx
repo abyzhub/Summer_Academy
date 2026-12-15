@@ -14,24 +14,8 @@ interface Props {
 export function MatchingQuestion({ question, value = {}, onChange, disabled }: Props) {
   const pairs = question.pairs || [];
 
-  // Extract all right options and shuffle them so dropdown order is randomized
-  const rightOptions = React.useMemo(() => {
-    const rawOptions = Array.from(new Set(pairs.map((p) => p.right)));
-    if (rawOptions.length <= 1) return rawOptions;
-
-    const shuffled = [...rawOptions];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-
-    // Guarantee that shuffled order does not match exact raw input order if length > 1
-    if (shuffled.every((opt, idx) => opt === rawOptions[idx])) {
-      shuffled.push(shuffled.shift()!);
-    }
-
-    return shuffled;
-  }, [question.id, pairs]);
+  // Right-hand options arrive pre-shuffled from the server (answers are stripped from pairs)
+  const rightOptions = question.rightOptions ?? Array.from(new Set(pairs.map((p) => p.right).filter(Boolean)));
 
   const handlePairChange = (pairId: string, selectedRight: string) => {
     onChange({
@@ -83,8 +67,8 @@ export function MatchingQuestion({ question, value = {}, onChange, disabled }: P
                   <option value="" disabled>
                     -- Select Match --
                   </option>
-                  {rightOptions.map((opt) => (
-                    <option key={opt} value={opt}>
+                  {rightOptions.map((opt, optIdx) => (
+                    <option key={`${optIdx}-${opt}`} value={opt}>
                       {opt}
                     </option>
                   ))}
