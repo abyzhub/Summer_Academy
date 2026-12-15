@@ -78,16 +78,17 @@ Copy `.env.example` to `.env`. Every variable is optional.
 | Variable | Purpose |
 |---|---|
 | `OPENAI_API_KEY` | Enables live AI generation and grading. Without it, an offline generator produces basic practice content so every feature still works. |
+| `VERBOSE_LOGS` | Set `true` to print full LLM prompts/responses and retry warnings to the server console. Off by default. |
 | `OPENAI_MODEL` | Defaults to `gpt-4o-mini`. `gpt-5-mini` is recommended: good maths accuracy at low cost, roughly 2–3 cents per worksheet. Reasoning models (`gpt-5*`, `o*`) are supported; the app omits `temperature` for them. |
 | `PARENT_SESSION_SECRET` | Signs the parent session cookie. If unset, a random secret is generated at startup and parents must re-enter the PIN after every restart. |
 
 Restart the dev server after changing `.env`.
 
----
 ### Sharing with friends' families
 
 `docker compose up -d --build` starts three isolated instances of the app: yours on `:3000`, and two for friends on `:3001` and `:3002`. Each has its own database volume, parent PIN (default `1234`, so tell them to change it) and session cookie secret, and starts with no kids (`SEED_DEFAULT_STUDENTS=false`). Each parent adds their own children in Parent → Settings. They share your `OPENAI_API_KEY`, so their usage is billed to you.
 
+---
 
 ## 🗄️ Database Scripts
 

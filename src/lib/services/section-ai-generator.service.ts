@@ -1,3 +1,4 @@
+import { vwarn } from "@/lib/logger";
 import { LessonPlan, LessonPlanSection } from "@/types/pipeline.types";
 import { ExpandedStudentProfile } from "./student-profile.service";
 import { SectionValidator } from "./section-validator.service";
@@ -83,7 +84,7 @@ export async function generateSectionContent(
       }
 
       lastErrors = validation.errors;
-      console.warn(`⚠️ Section ${sec.id} (${sec.title}) failed validation on Attempt ${attempt}/${maxAttempts}: ${validation.errors.join("; ")}. Retrying ONLY Section ${sec.id}...`);
+      vwarn(`⚠️ Section ${sec.id} (${sec.title}) failed validation on Attempt ${attempt}/${maxAttempts}: ${validation.errors.join("; ")}. Retrying ONLY Section ${sec.id}...`);
     } catch (err) {
       lastErrors = [err instanceof Error ? err.message : String(err)];
       console.error(`Error generating section ${sec.id} (Attempt ${attempt}/${maxAttempts}):`, err);

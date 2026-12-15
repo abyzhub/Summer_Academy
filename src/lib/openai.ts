@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { prisma } from "@/lib/prisma";
+import { vlog } from "@/lib/logger";
 import type { LessonPlanSection } from "@/types/pipeline.types";
 
 const openaiApiKey = process.env.OPENAI_API_KEY;
@@ -49,15 +50,15 @@ export async function callOpenAIAndLog({
   const fullPromptLog = `--- SYSTEM PROMPT ---\n${systemPrompt}\n\n--- USER PROMPT ---\n${userPrompt}${imageNote}`;
   const startTime = Date.now();
 
-  console.log("\n=======================================================");
-  console.log(`🤖 [LLM REQUEST] Service: ${service} | Model: ${selectedModel}`);
-  if (sectionId) console.log(`📌 Section: ${sectionId} | Difficulty: ${targetDifficulty || 'N/A'}/10 | Target: ${curriculumTarget || 'General'}`);
-  console.log("=======================================================");
-  console.log("--- SYSTEM PROMPT ---");
-  console.log(systemPrompt);
-  console.log("\n--- USER PROMPT ---");
-  console.log(userPrompt + imageNote);
-  console.log("=======================================================\n");
+  vlog("\n=======================================================");
+  vlog(`🤖 [LLM REQUEST] Service: ${service} | Model: ${selectedModel}`);
+  if (sectionId) vlog(`📌 Section: ${sectionId} | Difficulty: ${targetDifficulty || 'N/A'}/10 | Target: ${curriculumTarget || 'General'}`);
+  vlog("=======================================================");
+  vlog("--- SYSTEM PROMPT ---");
+  vlog(systemPrompt);
+  vlog("\n--- USER PROMPT ---");
+  vlog(userPrompt + imageNote);
+  vlog("=======================================================\n");
 
   let responseText = "";
   let tokensUsed = 0;
@@ -94,7 +95,7 @@ export async function callOpenAIAndLog({
     }
   } else {
     // Deterministic mock fallback when OPENAI_API_KEY is not configured
-    console.log("⚠️ OPENAI_API_KEY not configured. Falling back to mock runner response.");
+    vlog("⚠️ OPENAI_API_KEY not configured. Falling back to mock runner response.");
     responseText = mockResponse ?? (mockSection ? generateMockSectionResponse(mockSection) : generateMockResponse(service));
     tokensUsed = 150;
   }
@@ -102,11 +103,11 @@ export async function callOpenAIAndLog({
   const generationTimeMs = Date.now() - startTime;
   const statusStr = validationResult ? (validationResult.isValid ? "PASSED ✅" : `FAILED ❌ (${validationResult.errors.join("; ")})`) : "N/A";
 
-  console.log("\n=======================================================");
-  console.log(`✨ [LLM RESPONSE] Service: ${service} | Tokens: ${tokensUsed} | Time: ${generationTimeMs}ms | Validation: ${statusStr}`);
-  console.log("=======================================================");
-  console.log(responseText);
-  console.log("=======================================================\n");
+  vlog("\n=======================================================");
+  vlog(`✨ [LLM RESPONSE] Service: ${service} | Tokens: ${tokensUsed} | Time: ${generationTimeMs}ms | Validation: ${statusStr}`);
+  vlog("=======================================================");
+  vlog(responseText);
+  vlog("=======================================================\n");
 
   // Store prompt and response in AILog table
   await prisma.aILog.create({
