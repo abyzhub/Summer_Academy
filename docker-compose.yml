@@ -74,6 +74,7 @@ services:
     environment:
       - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
     depends_on:
+      - summer-academy
       - academy-family2
       - academy-family3
     restart: unless-stopped

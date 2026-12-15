@@ -7,15 +7,18 @@ your router; the `cloudflared` container makes an outbound connection to Cloudfl
 1. Get a domain and add it to Cloudflare (free plan). Cheapest: register one at Cloudflare Registrar or any registrar, then point nameservers to Cloudflare.
 2. Cloudflare dashboard → **Zero Trust** → **Networks → Tunnels → Create a tunnel** → type *Cloudflared* → name it `academy`.
 3. Choose **Docker**, and copy only the token (the long string after `--token`). Don't run their command.
-4. Add two **public hostnames** to the tunnel:
+4. Add three **routes** (Networking → Tunnels → academy → Routes → Add route → *Published application*):
    | Hostname | Service |
    |---|---|
+   | `home.<domain>` (your own family) | `HTTP` → `summer-academy:3000` |
    | `family2.<domain>` | `HTTP` → `academy-family2:3000` |
    | `family3.<domain>` | `HTTP` → `academy-family3:3000` |
-   (Container names resolve because cloudflared runs in the same compose network. Do NOT map your own `summer-academy` instance.)
+   (Container names resolve because cloudflared runs in the same compose network.)
 5. **Zero Trust → Access → Applications → Add → Self-hosted.** Create one app per hostname (or one app covering both)
-   with a policy *Allow → Emails* listing the friends' email addresses. They get a one-time code by email before
-   they can even see the login page. This is your real protection; the 4-digit PIN is only the second layer.
+   with a policy *Allow → Emails* listing the allowed email addresses (for `home.` your own and your partner's; for the
+   friends' hostnames, theirs). Visitors get a one-time code by email before they can even see the app. This is your real
+   protection; the 4-digit PIN is only the second layer. The kid pages themselves have no login, so never skip this step.
+   Set the application's **session duration** to 1 month so a child's tablet only needs the emailed code about once a month.
 
 ## 2. On the home machine
 `.env` next to `docker-compose.yml`:
